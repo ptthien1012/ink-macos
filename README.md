@@ -1,10 +1,22 @@
-<img src="Ink.png" width="100" alt="Ink speech bubbles">
+<p align="center"><img src="Ink.png" width="96" alt="Ink speech bubbles"></p>
 
-# Ink for macOS
+<h1 align="center">Ink for macOS</h1>
 
-Translate selected text where you’re reading it. Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings.
+<p align="center">Select a sentence. See the translation right below it, on your Mac.</p>
 
-**[Download Ink for Apple silicon](https://skillissuelab.com/ink.html)** · Requires macOS 27 or later and Apple Intelligence enabled with the model downloaded.
+<p align="center">
+  <a href="https://skillissuelab.com/ink.html"><strong>Download Ink</strong></a> ·
+  <a href="https://skillissuelab.com/ink.html#demo">Watch the full demo</a> ·
+  <a href="#build">Build from source</a>
+</p>
+
+<p align="center">
+  <a href="https://skillissuelab.com/ink.html#demo"><img src="Ink-demo.gif" width="900" alt="Selecting an English sentence and clicking Ink to see translations in Vietnamese, French, Japanese, Italian and German."></a>
+</p>
+
+Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings.
+
+**Requires** Apple silicon, macOS 27 or later and Apple Intelligence enabled with the model downloaded.
 
 ## Get started
 
