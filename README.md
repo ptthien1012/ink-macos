@@ -1,0 +1,41 @@
+<img src="Ink.png" width="100" alt="Ink speech bubbles">
+
+# Ink for macOS
+
+Translate selected text where you’re reading it. Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings.
+
+**[Download Ink for Apple silicon](https://github.com/ptthien97/ink-macos/releases/latest)** · Requires macOS 27 or later and Apple Intelligence enabled with the model downloaded.
+
+## Get started
+
+1. Extract the ZIP, move Ink to Applications, and open it. This preview is ad hoc signed and has no Apple notarization. Gatekeeper may block it. You can also build from source below.
+2. Choose **INK → Settings** in the menu bar. Pick a language and either **Show icon first** or **Translate immediately**.
+3. For selection detection, allow Ink in **System Settings → Privacy & Security → Accessibility**. `INK !` means permission is missing. After a rebuild, you may need to remove the old entry and add the new copy.
+4. Select a passage in another app. If the app hides its selection, copy the passage and press **Control + Option + Command + T** or use **INK → Translate Clipboard**.
+
+<img src="Settings-preview.png" width="560" alt="Ink settings with language, popup modes, clipboard shortcut and Accessibility status">
+
+## Privacy and limits
+
+Accessibility is a broad macOS permission. When selection detection is enabled, Ink observes mouse and keyboard events and requests selected text from the active app. Icon mode reads the selection before you click; immediate mode also starts translation. You can pause detection in Settings and still use Paste or Services.
+
+Ink keeps the current text in memory, saves preferences locally, and has no translation server or history database. The clipboard is read on request. The input limit is 6,000 UTF-8 bytes. Model output can contain errors.
+
+## Build
+
+Use an Apple silicon Mac with Xcode 27 and [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on your PATH. Alternatively, set `BLOOD` to the absolute path of the compiler.
+
+```sh
+bash build.sh
+open dist/Ink.app
+```
+
+Run `blood check`, `blood lint`, and `blood test --engine vm` from `ink/`. For the integration tests, quit Ink first and run these commands from the repository root:
+
+```sh
+mkdir -p .toolchain
+swiftc Bridge.swift Selection.swift Settings.swift TestBridge.swift -o .toolchain/test-bridge
+.toolchain/test-bridge
+```
+
+The tests open sample windows and exercise the local model. The cross-process selection check runs only when the test host has Accessibility access. Blood’s license and dependency notices are in [notices](notices/).

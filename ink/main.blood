@@ -1,0 +1,135 @@
+namespace ink
+
+extern service Mac {
+    fn action(op: u64, language: [u8]) -> u64 = "ink_action"
+    fn read(key: u64, mut out: [u8]) -> u64 = "ink_read"
+}
+
+@derive(Copy)
+enum Msg { Paste, Translate, Copy, Clear, Settings }
+
+struct State {
+    source: str = ""
+    result: str = ""
+    status: str = ""
+    target: str = "Vietnamese"
+    pending: u64 = 0
+}
+
+fn draw(_id: u64, s: State, mut v: ui.View<Msg>) {
+    let black = ui.Color.from_rgb(0x090909, 1.0)
+    let red = ui.Color.from_rgb(0xdc1f3a, 1.0)
+    let paper = ui.Color.from_rgb(0xf2f2f2, 1.0)
+    let rule = ui.Color.from_rgb(0x353535, 1.0)
+    let mono = ui.Font.sized(13.0, ui.FACE_MONO)
+    let root = v.style(ui.Style { bg: .Some(black), pad: ui.Insets.all(24.0) })
+    let title = v.style(ui.Style { font: ui.Font.sized(48.0, ui.FACE_USER), color: .Some(red) })
+    let muted = v.style(ui.Style { font: mono, color: .Some(ui.Color.from_rgb(0xababab, 1.0)) })
+    let body = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_MONO), color: .Some(paper) })
+    let link = v.style(ui.Style {
+        font: mono, color: .Some(paper), bg: .Some(black), hover_bg: .Some(rule)
+        pressed_bg: .Some(red), pad: ui.Insets.xy(8.0, 6.0)
+    })
+    let stamp = v.style(ui.Style {
+        font: ui.Font.sized(14.0, ui.FACE_MONO), color: .Some(black), bg: .Some(red)
+        hover_bg: .Some(ui.Color.from_rgb(0xff4961, 1.0)), pressed_bg: .Some(paper)
+        pad: ui.Insets.xy(14.0, 9.0)
+    })
+    let panel = v.style(ui.Style {
+        bg: .Some(black), pad: ui.Insets.all(16.0)
+        border_w: 1.0, border: .Some(rule), clip_children: true
+    })
+    v.col("root", ui.Box { h: .Fill, gap: 14.0, style: root }) { mut v =>
+        v.row("top", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("title", "INK", title)
+            v.space()
+            v.text("privacy", "on device", muted)
+            v.button_styled("settings", "[ settings ]", link, .Settings)
+        }
+        v.col("input", ui.Box { h: .Fill, gap: 10.0, style: panel }) { mut v =>
+            v.row("sourceBar", ui.Box { align: .Center, gap: 6.0 }) { mut v =>
+                v.text("label", "01 / original", muted)
+                v.space()
+                v.button_styled("clear", "clear", link, .Clear)
+                v.button_styled("paste", "[ paste & translate ]", link, .Paste)
+            }
+            v.scroll("original", ui.Box { h: .Fill }) { mut v =>
+                if s.source == "" {
+                    v.text_box("hint", "Select text in another app or paste it here. Set up the floating icon in Settings.", .Fill, .Hug, muted)
+                } else { v.text_box("source", s.source, .Fill, .Hug, body) }
+            }
+        }
+        v.row("controls", ui.Box { align: .Center, gap: 12.0 }) { mut v =>
+            v.text("to", "translate to", muted)
+            v.button_styled("target", s.target, link, .Settings)
+            v.space()
+            v.button_styled("run", "translate →", stamp, .Translate)
+        }
+        v.col("output", ui.Box { h: .Fill, gap: 10.0, style: panel }) { mut v =>
+            v.row("resultBar", ui.Box { align: .Center }) { mut v =>
+                v.text("label", "02 / translation", muted)
+                v.space()
+                if s.result != "" { v.button_styled("copy", "[ copy ]", link, .Copy) }
+            }
+            v.scroll("translated", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+                if s.status != "" { v.text_box("status", s.status, .Fill, .Hug, muted) }
+                if s.result != "" { v.text_box("result", s.result, .Fill, .Hug, body) }
+            }
+        }
+        v.key(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true, shift: true }, .Paste)
+        v.key(ui.KeyIn.Char { ch: ',' }, ui.Mods { cmd: true }, .Settings)
+    }
+}
+
+fn update(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Paste => s.pending = 2
+        .Translate => s.pending = 3
+        .Copy => s.pending = 4
+        .Clear => s.pending = 5
+        .Settings => s.pending = 7
+    }
+}
+
+fn read_text(key: u64) -> str needs { Mac } {
+    let buf = Vec.filled(32768u64, 0u8)
+    let n = Mac.read(key, mut buf[..])
+    std.text.from_utf8_lossy(buf[0..n])
+}
+
+test "settings and translation are separate actions" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    update(mut s, .Settings, mut cmds)
+    assert s.pending == 7
+    update(mut s, .Translate, mut cmds)
+    assert s.pending == 3
+    update(mut s, .Clear, mut cmds)
+    assert s.pending == 5
+}
+
+pub fn main() -> u8 {
+    provide { Mac, ui.WindowHost } {
+        let r = ui.app.Runner.open<u64, Msg>()
+        defer r.close()
+        r.font(ui.FACE_USER, "HelveticaNeue-CondensedBlack")
+        r.set_idle_wait_ms(100)
+        let s = State {}
+        let revision: u64 = 0
+        let install = true
+        while r.next(mut s, { _s, mut sh => sh.window(1u64, "Ink Translate", 540.0, 540.0) }, draw, update) {
+            if install { let _rev = Mac.action(1, ""); install = false }
+            let current = Mac.action(s.pending, s.target)
+            s.pending = 0
+            if revision != current {
+                revision = current
+                s.source = read_text(0)
+                s.result = read_text(1)
+                s.status = read_text(2)
+                s.target = read_text(3)
+                r.invalidate_all()
+            }
+        }
+        0u8
+    }
+}

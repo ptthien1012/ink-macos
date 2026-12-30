@@ -1,0 +1,7 @@
+.DS_Store
+.toolchain/
+*.app/
+dist/
+ink/lib/
+ink/AGENTS.md
+*.dSYM/
