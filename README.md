@@ -4,7 +4,7 @@
 
 Translate selected text where you’re reading it. Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings.
 
-**[Download Ink for Apple silicon](https://github.com/ptthien97/ink-macos/releases/latest)** · Requires macOS 27 or later and Apple Intelligence enabled with the model downloaded.
+**[Download Ink for Apple silicon](https://skillissuelab.com/ink.html)** · Requires macOS 27 or later and Apple Intelligence enabled with the model downloaded.
 
 ## Get started
 
