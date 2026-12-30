@@ -1,8 +1,10 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import SwiftUI
 
 private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    guard !Task.isCancelled else { return nil }
     var value: CFTypeRef?
     guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
     return value
@@ -16,7 +18,13 @@ func selection(pid: pid_t, pointer: CGPoint?) -> (String, CGRect?)? {
        CFGetTypeID(focused) == AXUIElementGetTypeID() {
         candidates.append(focused as! AXUIElement)
     }
-    if let pointer {
+    let checkedFocus = candidates.first
+    if let focused = checkedFocus {
+        AXUIElementSetMessagingTimeout(focused, 0.25)
+        guard attribute(focused, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
+        if let found = selectedText(focused) { return found }
+    }
+    if let pointer, !Task.isCancelled {
         var hit: AXUIElement?
         if AXUIElementCopyElementAtPosition(app, Float(pointer.x), Float(pointer.y), &hit) == .success, let hit {
             candidates.append(hit)
@@ -26,9 +34,12 @@ func selection(pid: pid_t, pointer: CGPoint?) -> (String, CGRect?)? {
     for candidate in candidates {
         var element = candidate
         for _ in 0..<20 {
-            guard visited.insert(element).inserted else { break }
-            guard attribute(element, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
-            if let found = selectedText(element) { return found }
+            guard !Task.isCancelled, visited.insert(element).inserted else { break }
+            if element != checkedFocus {
+                AXUIElementSetMessagingTimeout(element, 0.25)
+                guard attribute(element, kAXSubroleAttribute) as? String != kAXSecureTextFieldSubrole else { return nil }
+                if let found = selectedText(element) { return found }
+            }
             if attribute(element, kAXRoleAttribute) as? String == kAXWindowRole { break }
             guard let parent = attribute(element, kAXParentAttribute),
                   CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
@@ -41,7 +52,7 @@ func selection(pid: pid_t, pointer: CGPoint?) -> (String, CGRect?)? {
 func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     let range = attribute(element, kAXSelectedTextRangeAttribute)
     var source = attribute(element, kAXSelectedTextAttribute) as? String
-    if source?.isEmpty != false, let range {
+    if source?.isEmpty != false, let range, !Task.isCancelled {
         var substring: CFTypeRef?
         if AXUIElementCopyParameterizedAttributeValue(element, kAXStringForRangeParameterizedAttribute as CFString,
                                                      range, &substring) == .success {
@@ -52,7 +63,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
     var value: CFTypeRef?
     var bounds = CGRect.zero
-    if let range,
+    if let range, !Task.isCancelled,
        AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString,
                                                   range, &value) == .success,
        let value, CFGetTypeID(value) == AXValueGetTypeID(),
@@ -72,7 +83,9 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
     private var statusItem: NSStatusItem?
-    private var preferences: InkSettings?
+    private var translationView: NSView?
+    var showingSettings: Bool { translationView != nil }
+    private weak var previousResponder: NSResponder?
     private var monitor: Any?
     private var hotKey: EventHotKeyRef?
     var shortcutAvailable: Bool { hotKey != nil }
@@ -80,6 +93,11 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     private var query: Task<Void, Never>?
     private var origin: CGPoint?
     private var anchor = CGPoint.zero
+    private var selectionRect: CGRect?
+    private var selectionScreen: NSScreen?
+    private var resultScroll: NSScrollView?
+    private var copyButton: NSButton?
+    private var resultTitle: NSTextField?
     private var selected = ""
     private var expanded = false
     private weak var window: NSWindow?
@@ -138,13 +156,19 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         }
     }
 
-    @objc private func hide() { window?.orderOut(nil) }
+    @objc private func hide() {
+        closeSettings()
+        window?.orderOut(nil)
+    }
     @objc private func show() {
+        closeSettings()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
     @objc private func quit() { NSApp.terminate(nil) }
-    @objc private func appChanged(_ note: Notification) { dismiss() }
+    @objc private func appChanged(_ note: Notification) {
+        if panel.isVisible || query != nil { dismiss() }
+    }
 
     func registerShortcut() {
         guard hotKey == nil else { return }
@@ -169,9 +193,26 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
 
     @objc func settings() {
         dismiss()
-        if preferences == nil { preferences = InkSettings() }
+        guard let window, let content = window.contentView else { return }
         NSApp.activate(ignoringOtherApps: true)
-        preferences?.makeKeyAndOrderFront(nil)
+        window.makeKeyAndOrderFront(nil)
+        guard !showingSettings else { return }
+        previousResponder = window.firstResponder
+        let host = NSHostingView(rootView: PreferencesView { [weak self] in self?.closeSettings() })
+        host.sizingOptions = []
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        translationView = content
+        window.contentView = host
+        window.makeFirstResponder(host)
+    }
+
+    func closeSettings() {
+        guard let translationView else { return }
+        window?.contentView = translationView
+        self.translationView = nil
+        window?.makeFirstResponder(previousResponder)
+        previousResponder = nil
     }
 
     func preferencesChanged() {
@@ -225,27 +266,55 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         query = Task {
             try? await Task.sleep(for: .milliseconds(140))
             guard !Task.isCancelled else { return }
-            let found = await Task.detached { selection(pid: pid, pointer: pointer) }.value
+            let lookup = Task.detached { selection(pid: pid, pointer: pointer) }
+            let found = await withTaskCancellationHandler {
+                await lookup.value
+            } onCancel: {
+                lookup.cancel()
+            }
             guard !Task.isCancelled, enabled, let (text, bounds) = found,
                   NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
             var position = point
+            var rect: CGRect?
+            var display: NSScreen?
             if let bounds, let primary = NSScreen.screens.first {
-                position = CGPoint(x: bounds.midX, y: primary.frame.maxY - bounds.maxY)
+                let converted = CGRect(x: bounds.minX, y: primary.frame.maxY - bounds.maxY,
+                                       width: bounds.width, height: bounds.height)
+                let screen = NSScreen.screens.first { $0.frame.contains(point) && $0.frame.intersects(converted) }
+                    ?? NSScreen.screens.max { lhs, rhs in
+                        func area(_ frame: CGRect) -> CGFloat {
+                            let hit = frame.intersection(converted)
+                            return hit.width * hit.height
+                        }
+                        return area(lhs.frame) < area(rhs.frame)
+                    }
+                if let screen, screen.frame.intersects(converted) {
+                    let visible = converted.intersection(screen.frame)
+                    rect = visible
+                    display = screen
+                    position = CGPoint(x: pointer == nil ? visible.midX : min(visible.maxX - 0.5, max(visible.minX, point.x)),
+                                       y: visible.midY)
+                }
             }
-            present(text, at: position, immediately: automatic)
+            present(text, at: position, immediately: automatic, bounds: rect, screen: display)
         }
     }
 
-    func present(_ text: String, at point: CGPoint, immediately: Bool) {
+    func present(_ text: String, at point: CGPoint, immediately: Bool, bounds: CGRect? = nil, screen: NSScreen? = nil) {
         selected = text
         anchor = point
+        selectionRect = bounds
+        selectionScreen = screen
         expanded = false
         if immediately { expand() } else { render() }
     }
 
     @objc func dismiss() {
         query?.cancel()
+        query = nil
         selected = ""
+        selectionRect = nil
+        selectionScreen = nil
         expanded = false
         panel.orderOut(nil)
     }
@@ -257,22 +326,44 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
 
     @objc private func copyResult() { _ = action(4, nil, 0) }
 
-    static func frame(anchor: CGPoint, screen: CGRect, size: CGSize) -> CGRect {
-        let below = anchor.y - size.height - 9
-        let y = below >= screen.minY ? below : anchor.y + 16
-        return CGRect(x: max(screen.minX, min(anchor.x - size.width/2, screen.maxX - size.width)),
-                      y: max(screen.minY, min(y, screen.maxY - size.height)), width: size.width, height: size.height)
+    static func frame(anchor: CGPoint, screen: CGRect, size: CGSize, bounds: CGRect? = nil) -> CGRect {
+        let bottom = (bounds?.minY ?? anchor.y) - 9
+        let top = (bounds?.maxY ?? anchor.y) + (bounds == nil ? 16 : 9)
+        let below = bottom - screen.minY
+        let above = screen.maxY - top
+        let height = min(size.height, max(84, floor(max(below, above))))
+        let y = below >= height || below >= above ? bottom - height : top
+        return CGRect(x: max(screen.minX, min((anchor.x - size.width/2).rounded(), screen.maxX - size.width)),
+                      y: max(screen.minY, min(y.rounded(), screen.maxY - height)), width: size.width, height: height)
     }
 
     private func render() {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main else { return }
+        guard let screen = NSScreen.screens.first(where: { $0 === selectionScreen })
+                ?? NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.main else { return }
         let text = translator.result.isEmpty ? translator.status : translator.result
         let width: CGFloat = expanded ? 368 : 44
-        let height: CGFloat = expanded ? min(300, max(104, ceil((text as NSString).boundingRect(
+        let desired: CGFloat = expanded ? min(300, max(104, ceil((text as NSString).boundingRect(
             with: CGSize(width: width-32, height: 2000), options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: mono]).height) + 68)) : 32
         let frame = Self.frame(anchor: anchor, screen: screen.visibleFrame.insetBy(dx: 6, dy: 6),
-                               size: CGSize(width: width, height: height))
+                               size: CGSize(width: width, height: desired), bounds: selectionRect)
+        let height = frame.height
+        if expanded, panel.isVisible, let scroll = resultScroll, let content = scroll.documentView as? NSTextView {
+            if panel.frame != frame { panel.setFrame(frame, display: false) }
+            resultTitle?.stringValue = translator.target
+            resultTitle?.toolTip = translator.target
+            copyButton?.isHidden = translator.result.isEmpty
+            copyButton?.title = translator.status == "Copied" ? "copied" : "copy"
+            if content.string != text {
+                content.string = text
+                content.sizeToFit()
+                content.scrollToBeginningOfDocument(nil)
+            }
+            return
+        }
+        resultScroll = nil
+        resultTitle = nil
+        copyButton = nil
         let root = NSView(frame: CGRect(origin: .zero, size: frame.size))
         root.wantsLayer = true
         root.layer?.borderColor = red.cgColor
@@ -280,6 +371,8 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         func button(_ label: String, _ x: CGFloat, _ w: CGFloat, _ selector: Selector, filled: Bool = false) {
             let b = NSButton(title: label, target: self, action: selector)
             b.frame = CGRect(x: x, y: height-32, width: w, height: 32)
+            b.autoresizingMask = [.minYMargin]
+            if selector == #selector(copyResult) { copyButton = b }
             b.isBordered = false
             b.font = .monospacedSystemFont(ofSize: 13, weight: .bold)
             b.contentTintColor = filled ? black : .white
@@ -290,16 +383,21 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         button("INK", 0, 44, #selector(expand), filled: true)
         if expanded {
             let title = NSTextField(labelWithString: translator.target)
-            title.frame = CGRect(x: 54, y: height-25, width: 182, height: 19)
+            title.frame = CGRect(x: 50, y: height-25, width: 194, height: 19)
             title.textColor = .white
-            title.font = mono
+            title.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+            title.lineBreakMode = .byTruncatingTail
+            title.toolTip = translator.target
+            title.autoresizingMask = [.minYMargin]
+            resultTitle = title
             root.addSubview(title)
-            if !translator.result.isEmpty {
-                button(translator.status == "Copied" ? "copied" : "copy", 244, 64, #selector(copyResult))
-            }
+            button("copy", 244, 64, #selector(copyResult))
+            copyButton?.isHidden = translator.result.isEmpty
             button("×", 324, 40, #selector(dismiss))
             let scroll = NSScrollView(frame: CGRect(x: 12, y: 10, width: width-24, height: height-52))
             scroll.drawsBackground = false
+            scroll.autoresizingMask = [.height]
+            resultScroll = scroll
             scroll.hasVerticalScroller = true
             let content = NSTextView(frame: CGRect(origin: .zero, size: scroll.contentSize))
             content.isEditable = false
@@ -313,8 +411,18 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
             scroll.documentView = content
             root.addSubview(scroll)
         }
+        let fade = (!panel.isVisible || panel.frame.width != width)
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         panel.setFrame(frame, display: false)
+        if fade { root.alphaValue = 0 }
         panel.contentView = root
         panel.orderFrontRegardless()
+        if fade {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.13
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                root.animator().alphaValue = 1
+            }
+        }
     }
 }

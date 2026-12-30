@@ -2,6 +2,7 @@ import AppKit
 
 @main struct TestBridge {
     @MainActor static func main() async {
+        setbuf(stdout, nil)
         _ = NSApplication.shared
         if CommandLine.arguments.contains("--fixture") {
             NSApp.setActivationPolicy(.regular)
@@ -40,6 +41,36 @@ import AppKit
             precondition(screen.contains(rect))
         }
         let app = Translator.shared
+        let tall = CGRect(x: -1100, y: 190, width: 900, height: 400)
+        let shrunk = Selection.frame(anchor: CGPoint(x: -800, y: 390), screen: screen,
+                                     size: CGSize(width: 368, height: 300), bounds: tall)
+        precondition(!shrunk.intersects(tall) && screen.contains(shrunk) && shrunk.height < 300)
+        let selectionBox = CGRect(x: -780, y: 40, width: 310, height: 70)
+        for size in [CGSize(width: 44, height: 32), CGSize(width: 368, height: 300)] {
+            let frame = Selection.frame(anchor: CGPoint(x: -500, y: 40), screen: screen,
+                                        size: size, bounds: selectionBox)
+            precondition(screen.contains(frame) && frame.minY >= selectionBox.maxY)
+        }
+        print("Target choices:", InkLanguages.targets.count)
+        if CommandLine.arguments.contains("--languages") {
+            app.target = "Thai"
+            app.translate("Hi")
+            await app.job?.value
+            print("Short greeting:", app.result)
+            precondition(!app.result.isEmpty && app.result != "Hi")
+            for name in InkLanguages.extra.keys.sorted() {
+                app.target = name
+                let start = Date()
+                let before = app.revision
+                app.translate("The train leaves at 9 tomorrow morning.")
+                await app.job?.value
+                print(name, Int(Date().timeIntervalSince(start)*1000), "ms", app.result, app.status)
+                precondition(!app.result.isEmpty && app.result != app.source && app.revision == before+2)
+                let result = app.result
+                app.translate(app.source)
+                precondition(app.job == nil && app.result == result)
+            }
+        }
         app.target = "Vietnamese"
         app.translate("   ")
         precondition(app.job == nil && !app.status.isEmpty)
@@ -79,7 +110,9 @@ import AppKit
         precondition(panel.frame.width == 44 && app.job == nil)
         popup.expand()
         precondition(panel.frame.width == 368)
+        let shell = panel.contentView
         await app.job?.value
+        precondition(panel.contentView === shell)
         popup.dismiss()
         precondition(!panel.isVisible)
         popup.present("Bonjour", at: location, immediately: true)
@@ -88,14 +121,28 @@ import AppKit
         print("Immediate:", app.result)
         popup.dismiss()
         defaults.set("Vietnamese", forKey: "target")
-        let settings = InkSettings()
-        settings.makeKeyAndOrderFront(nil)
+        let main = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 540, height: 540),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        main.isReleasedWhenClosed = false
+        main.makeKeyAndOrderFront(nil)
+        let content = main.contentView!
+        popup.start()
+        let source = app.source
+        popup.settings()
+        popup.settings()
         try? await Task.sleep(for: .milliseconds(250))
-        let view = settings.contentView!
+        let view = main.contentView!
+        precondition(view !== content && view.window === main && content.window == nil)
+        _ = action(5, nil, 0)
+        precondition(app.source == source && !source.isEmpty)
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: ".toolchain/settings.png"))
         print("Settings", view.bounds)
-        settings.close()
+        main.setContentSize(NSSize(width: 490, height: 460))
+        precondition(view.frame.width == 490)
+        popup.closeSettings()
+        precondition(main.contentView === content && source == app.source)
+        main.close()
     }
 }

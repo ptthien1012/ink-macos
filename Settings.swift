@@ -2,21 +2,8 @@ import AppKit
 import SwiftUI
 import FoundationModels
 
-@MainActor final class InkSettings: NSWindow {
-    init() {
-        let host = NSHostingView(rootView: PreferencesView())
-        super.init(contentRect: CGRect(origin: .zero, size: host.fittingSize),
-                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        title = "Ink Settings"
-        isReleasedWhenClosed = false
-        appearance = NSAppearance(named: .darkAqua)
-        contentView = host
-        center()
-        setFrameAutosaveName("InkSettings")
-    }
-}
-
 struct PreferencesView: View {
+    let back: () -> Void
     @AppStorage("target") private var target = "Vietnamese"
     @AppStorage("paused") private var paused = false
     @AppStorage("immediate") private var immediate = false
@@ -29,27 +16,49 @@ struct PreferencesView: View {
         "Spanish": "Buenos días", "French": "Bonjour", "Italian": "Buongiorno",
         "Japanese": "おはようございます", "Korean": "좋은 아침입니다", "Norwegian Bokmål": "God morgen",
         "Dutch": "Goedemorgen", "Portuguese": "Bom dia", "Swedish": "God morgon",
-        "Turkish": "Günaydın", "Vietnamese": "Chào buổi sáng"
+        "Turkish": "Günaydın", "Vietnamese": "Chào buổi sáng",
+        "Arabic": "صباح الخير", "Finnish": "Hyvää huomenta", "Hebrew": "בוקר טוב",
+        "Hindi": "सुप्रभात", "Indonesian": "Selamat pagi", "Malay": "Selamat pagi",
+        "Polish": "Dzień dobry", "Russian": "Доброе утро", "Thai": "สวัสดีตอนเช้า",
+        "Ukrainian": "Доброго ранку"
     ]
-    private static let languages: [String] = {
-        let english = Locale(identifier: "en")
-        let names = SystemLanguageModel.default.supportedLanguages.compactMap { language in
-            language.languageCode.flatMap { english.localizedString(forLanguageCode: $0.identifier) }
-        }
-        return Set(names + ["English", "Vietnamese"]).sorted()
-    }()
+    private static let languages = InkLanguages.targets
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text("INK").font(.system(size: 32, weight: .black).width(.condensed)).foregroundStyle(accent)
-                Text("/ settings").font(.system(size: 16, design: .monospaced))
+                Button(action: back) {
+                    Label("Translate", systemImage: "chevron.left")
+                        .font(.system(size: 14, weight: .medium, design: .monospaced))
+                        .padding(.vertical, 8).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                Text("/ settings").font(.system(size: 14, design: .monospaced)).foregroundStyle(accent)
                 Spacer()
                 Text("saved automatically").font(caption).foregroundStyle(.secondary)
-            }
+            }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 8)
             Divider()
+            ScrollView {
+                controls.padding(.horizontal, 24).padding(.vertical, 16)
+            }
+        }
+        .background(Color(white: 9/255))
+        .preferredColorScheme(.dark).tint(accent)
+        .task {
+            while !Task.isCancelled {
+                trusted = AXIsProcessTrusted()
+                ready = SystemLanguageModel.default.availability == .available
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .onChange(of: target) { Selection.shared.preferencesChanged() }
+        .onChange(of: paused) { Selection.shared.preferencesChanged() }
+        .onChange(of: immediate) { Selection.shared.preferencesChanged() }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                row("Translate to", "Ink detects the source language.")
+                row("Translate to", InkLanguages.extra[target] == nil ? "Ink detects the source language." : "Requires downloaded translation languages.")
                 Spacer()
                 Picker("Translate to", selection: $target) {
                     ForEach(Self.languages.contains(target) ? Self.languages : [target] + Self.languages, id: \.self) {
@@ -87,27 +96,11 @@ struct PreferencesView: View {
                 }
             }
             HStack {
-                Label(ready ? "Apple Intelligence · On this Mac" : "Apple Intelligence unavailable",
-                      systemImage: ready ? "lock" : "exclamationmark.triangle")
+                Label(InkLanguages.extra[target] != nil ? "Apple Translation · On this Mac" :
+                        (ready ? "Apple Intelligence · On this Mac" : "Apple Intelligence unavailable"),
+                      systemImage: ready || InkLanguages.extra[target] != nil ? "lock" : "exclamationmark.triangle")
                 Spacer()
-                Text("⌘,  Settings")
             }.font(caption).foregroundStyle(.secondary)
-        }
-        .padding(24).frame(width: 560)
-        .background(Color(white: 9/255))
-        .preferredColorScheme(.dark).tint(accent)
-        .task {
-            while !Task.isCancelled {
-                trusted = AXIsProcessTrusted()
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-        .onChange(of: target) { Selection.shared.preferencesChanged() }
-        .onChange(of: paused) { Selection.shared.preferencesChanged() }
-        .onChange(of: immediate) { Selection.shared.preferencesChanged() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            trusted = AXIsProcessTrusted()
-            ready = SystemLanguageModel.default.availability == .available
         }
     }
 

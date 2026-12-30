@@ -14,14 +14,14 @@
   <a href="https://skillissuelab.com/ink.html#demo"><img src="Ink-demo.gif" width="900" alt="Selecting an English sentence and clicking Ink to see translations in Vietnamese, French, Japanese, Italian and German."></a>
 </p>
 
-Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings.
+Ink uses Apple’s on-device language model and a native [Blood](https://github.com/anomalyco/blood) window, with Swift handling macOS integration and settings. Arabic, Finnish, Hebrew, Hindi, Indonesian, Malay, Polish, Russian, Thai and Ukrainian use Apple Translation and require both languages to be downloaded on your Mac.
 
 **Requires** Apple silicon, macOS 27 or later and Apple Intelligence enabled with the model downloaded.
 
 ## Get started
 
 1. Extract the ZIP, move Ink to Applications, and open it. This preview is ad hoc signed and has no Apple notarization. Gatekeeper may block it. You can also build from source below.
-2. Choose **INK → Settings** in the menu bar. Pick a language and either **Show icon first** or **Translate immediately**.
+2. Choose **INK → Settings** in the menu bar. Pick a language and either **Show icon first** or **Translate immediately**. Click **‹ Translate** to return in the same window.
 3. For selection detection, allow Ink in **System Settings → Privacy & Security → Accessibility**. `INK !` means permission is missing. After a rebuild, you may need to remove the old entry and add the new copy.
 4. Select a passage in another app. If the app hides its selection, copy the passage and press **Control + Option + Command + T** or use **INK → Translate Clipboard**.
 
