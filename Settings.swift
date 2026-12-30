@@ -1,6 +1,98 @@
 import AppKit
 import SwiftUI
 import FoundationModels
+#if canImport(Sparkle)
+import Sparkle
+
+@MainActor final class InkUpdates: NSObject, ObservableObject, SPUUpdaterDelegate {
+    static let shared = InkUpdates()
+    @Published private(set) var version: String?
+    @Published private(set) var checking = false
+    @Published private(set) var message = ""
+    @Published private(set) var releaseURL: URL?
+    private struct Release: Decodable { let tag_name: String }
+    private var requested = false
+    private lazy var controller = SPUStandardUpdaterController(
+        startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
+
+    func checkIfNeeded() {
+        guard !requested, Bundle.main.bundleIdentifier == "local.ink.translate" else { return }
+        requested = true
+        check()
+    }
+
+    func check() {
+        guard !checking, controller.updater.canCheckForUpdates else { return }
+        releaseURL = nil
+        checking = true
+        message = "Checking…"
+        if version != nil {
+            controller.checkForUpdates(nil)
+        } else {
+            controller.updater.checkForUpdateInformation()
+        }
+    }
+
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        version = item.displayVersionString
+        message = "Version \(item.displayVersionString) available"
+    }
+
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        version = nil
+        message = "Up to date"
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        guard error != nil, message == "Checking…" else {
+            checking = false
+            return
+        }
+        version = nil
+        // GitHub is informational only. Installation always goes through Sparkle.
+        Task {
+            defer { checking = false }
+            let url = URL(string: "https://api.github.com/repositories/1518483001/releases/latest")!
+            do {
+                let (data, response) = try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 10))
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+                else { throw URLError(.badServerResponse) }
+                let tag = try JSONDecoder().decode(Release.self, from: data).tag_name
+                guard tag.wholeMatch(of: #/^v?[0-9]+\.[0-9]+\.[0-9]+$/#) != nil else {
+                    throw URLError(.cannotParseResponse)
+                }
+                let latest = String(tag.drop(while: { $0 == "v" }))
+                switch current.compare(latest, options: .numeric) {
+                case .orderedDescending: message = "Ahead of GitHub \(latest)"
+                case .orderedSame: message = "Latest on GitHub"
+                case .orderedAscending:
+                    message = "\(latest) available"
+                    releaseURL = URL(string: "https://github.com/ptthien97/ink-macos/releases/latest")
+                }
+            } catch {
+                message = "Updates unavailable"
+                releaseURL = URL(string: "https://github.com/ptthien97/ink-macos/releases/latest")
+            }
+        }
+    }
+}
+
+private struct UpdateRow: View {
+    @ObservedObject var updates = InkUpdates.shared
+    var body: some View {
+        HStack {
+            Text("Ink \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                .font(.system(size: 14, weight: .semibold))
+            Text(updates.message).foregroundStyle(.secondary).font(.system(size: 12))
+            Spacer()
+            if let url = updates.releaseURL { Link("GitHub", destination: url) }
+            Button(updates.version == nil ? "Check for Updates" : "Update Ink") { updates.check() }
+                .disabled(updates.checking)
+        }.onAppear { updates.checkIfNeeded() }
+    }
+}
+#endif
 
 struct PreferencesView: View {
     let back: () -> Void
@@ -79,6 +171,9 @@ struct PreferencesView: View {
             }
             .disabled(paused).opacity(paused ? 0.55 : 1)
             Divider()
+            #if canImport(Sparkle)
+            UpdateRow()
+            #endif
             HStack {
                 row("Translate clipboard", "If the icon doesn’t appear, copy the text first.")
                 Spacer()

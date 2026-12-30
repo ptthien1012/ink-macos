@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon
 import SwiftUI
+import QuartzCore
 
 private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     guard !Task.isCancelled else { return nil }
@@ -98,6 +99,9 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     private var resultScroll: NSScrollView?
     private var copyButton: NSButton?
     private var resultTitle: NSTextField?
+    private weak var inkFlow: CALayer?
+    private var openingFrom: CGRect?
+    private weak var openingMask: CALayer?
     private var selected = ""
     private var expanded = false
     private weak var window: NSWindow?
@@ -113,7 +117,8 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         panel.hidesOnDeactivate = false
         panel.isFloatingPanel = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.backgroundColor = black
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
         panel.hasShadow = true
     }
 
@@ -306,10 +311,18 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         selectionRect = bounds
         selectionScreen = screen
         expanded = false
-        if immediately { expand() } else { render() }
+        if immediately {
+            expanded = true
+            translator.translate(selected)
+        } else { render() }
     }
 
     @objc func dismiss() {
+        openingMask?.removeAllAnimations()
+        panel.contentView?.layer?.mask = nil
+        openingMask = nil
+        openingFrom = nil
+        inkFlow?.removeFromSuperlayer()
         query?.cancel()
         query = nil
         selected = ""
@@ -320,8 +333,91 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     }
 
     @objc func expand() {
+        if !expanded && panel.isVisible { openingFrom = panel.frame }
         expanded = true
         translator.translate(selected)
+        openingFrom = nil
+        guard panel.isVisible, let root = panel.contentView else { return }
+        playInkFlow(in: root, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    private func reveal(_ root: NSView, from origin: CGRect, in frame: CGRect) {
+        guard let layer = root.layer else { return }
+        // Screen and view coordinates both use a bottom-left origin. Clamp when
+        // a selection near an edge forces the result onto the opposite side.
+        let start = CGRect(
+            x: min(max(0, origin.minX - frame.minX), frame.width - 44),
+            y: min(max(0, origin.minY - frame.minY), frame.height - 32),
+            width: 44, height: 32)
+        let mask = CALayer()
+        mask.frame = root.bounds
+        mask.backgroundColor = NSColor.black.cgColor
+        openingMask = mask
+        let size = CABasicAnimation(keyPath: "bounds.size")
+        size.fromValue = NSValue(size: start.size)
+        size.toValue = NSValue(size: root.bounds.size)
+        let center = CABasicAnimation(keyPath: "position")
+        center.fromValue = NSValue(point: CGPoint(x: start.midX, y: start.midY))
+        center.toValue = NSValue(point: mask.position)
+        let group = CAAnimationGroup()
+        group.animations = [size, center]
+        group.duration = 0.32
+        group.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 0.75, 0.22, 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self, weak mask, weak layer] in
+            guard let self, let mask, self.openingMask === mask else { return }
+            layer?.mask = nil
+            self.openingMask = nil
+            if self.expanded, self.panel.isVisible { self.render() }
+        }
+        layer.mask = mask
+        mask.add(group, forKey: "unfold")
+        CATransaction.commit()
+    }
+
+    // A single curved pulse travels under the header, behind the text.
+    func playInkFlow(in root: NSView, reduceMotion: Bool) {
+        inkFlow?.removeFromSuperlayer()
+        guard !reduceMotion, let layer = root.layer else { return }
+        let strip = CALayer()
+        strip.name = "InkFlow"
+        strip.frame = CGRect(x: 1, y: root.bounds.height - 43, width: root.bounds.width - 2, height: 42)
+        strip.autoresizingMask = [.layerMinYMargin, .layerWidthSizable]
+        strip.masksToBounds = true
+        layer.insertSublayer(strip, at: 0)
+        inkFlow = strip
+
+        let wave = CAGradientLayer()
+        wave.frame = CGRect(x: 0, y: 0, width: 248, height: 42)
+        wave.startPoint = CGPoint(x: 0, y: 0.5)
+        wave.endPoint = CGPoint(x: 1, y: 0.5)
+        wave.colors = [red.withAlphaComponent(0).cgColor, red.withAlphaComponent(0.32).cgColor,
+                       red.cgColor, NSColor(srgbRed: 1, green: 0.39, blue: 0.44, alpha: 1).cgColor]
+        wave.locations = [0, 0.53, 0.91, 1]
+        let shape = CAShapeLayer()
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: 10))
+        path.addCurve(to: CGPoint(x: 175, y: 5), control1: CGPoint(x: 90, y: 10), control2: CGPoint(x: 133, y: 14))
+        path.addCurve(to: CGPoint(x: 245, y: 9), control1: CGPoint(x: 218, y: -4), control2: CGPoint(x: 219, y: 9))
+        path.addCurve(to: CGPoint(x: 206, y: 15), control1: CGPoint(x: 254, y: 11), control2: CGPoint(x: 241, y: 20))
+        path.addCurve(to: CGPoint(x: 0, y: 38), control1: CGPoint(x: 138, y: 5), control2: CGPoint(x: 64, y: 38))
+        path.closeSubpath()
+        shape.path = path
+        wave.mask = shape
+        strip.addSublayer(wave)
+
+        let flow = CABasicAnimation(keyPath: "position.x")
+        flow.fromValue = 44 - wave.bounds.midX
+        flow.toValue = strip.bounds.width + wave.bounds.midX
+        flow.duration = 0.68
+        flow.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.05, 0.25, 1)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak strip] in strip?.removeFromSuperlayer() }
+        wave.position.x = strip.bounds.width + wave.bounds.midX
+        wave.add(flow, forKey: "flow")
+        CATransaction.commit()
     }
 
     @objc private func copyResult() { _ = action(4, nil, 0) }
@@ -349,6 +445,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
                                size: CGSize(width: width, height: desired), bounds: selectionRect)
         let height = frame.height
         if expanded, panel.isVisible, let scroll = resultScroll, let content = scroll.documentView as? NSTextView {
+            if openingMask != nil && frame != panel.frame { return }
             if panel.frame != frame { panel.setFrame(frame, display: false) }
             resultTitle?.stringValue = translator.target
             resultTitle?.toolTip = translator.target
@@ -365,7 +462,9 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         resultTitle = nil
         copyButton = nil
         let root = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        root.layer = CALayer()
         root.wantsLayer = true
+        root.layer?.backgroundColor = black.cgColor
         root.layer?.borderColor = red.cgColor
         root.layer?.borderWidth = 1
         func button(_ label: String, _ x: CGFloat, _ w: CGFloat, _ selector: Selector, filled: Bool = false) {
@@ -376,6 +475,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
             b.isBordered = false
             b.font = .monospacedSystemFont(ofSize: 13, weight: .bold)
             b.contentTintColor = filled ? black : .white
+            b.layer = CALayer()
             b.wantsLayer = true
             b.layer?.backgroundColor = (filled ? red : black).cgColor
             root.addSubview(b)
@@ -411,11 +511,12 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
             scroll.documentView = content
             root.addSubview(scroll)
         }
-        let fade = (!panel.isVisible || panel.frame.width != width)
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let fade = !panel.isVisible && animate
         panel.setFrame(frame, display: false)
         if fade { root.alphaValue = 0 }
         panel.contentView = root
+        if let openingFrom, animate { reveal(root, from: openingFrom, in: frame) }
         panel.orderFrontRegardless()
         if fade {
             NSAnimationContext.runAnimationGroup { context in

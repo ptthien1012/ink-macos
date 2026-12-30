@@ -108,14 +108,28 @@ import AppKit
         popup.present("Good morning", at: location, immediately: false)
         let panel = NSApp.windows.first { $0 is NSPanel && $0.isVisible }!
         precondition(panel.frame.width == 44 && app.job == nil)
-        popup.expand()
+        let ink = panel.contentView!.subviews.compactMap { $0 as? NSButton }.first { $0.title == "INK" }!
+        precondition(ink.sendAction(ink.action!, to: ink.target))
+        print("Popup expanded")
         precondition(panel.frame.width == 368)
-        let shell = panel.contentView
+        let shell = panel.contentView!
+        func flowCount() -> Int { shell.layer?.sublayers?.filter { $0.name == "InkFlow" }.count ?? 0 }
+        precondition(flowCount() == (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 1))
+        popup.playInkFlow(in: shell, reduceMotion: true)
+        precondition(flowCount() == 0)
+        popup.playInkFlow(in: shell, reduceMotion: false)
+        popup.playInkFlow(in: shell, reduceMotion: false)
+        precondition(flowCount() == 1)
+        try? await Task.sleep(for: .milliseconds(950))
+        precondition(flowCount() == 0)
+        precondition(shell.layer?.mask == nil)
+        print("Popup animation complete")
         await app.job?.value
         precondition(panel.contentView === shell)
         popup.dismiss()
         precondition(!panel.isVisible)
         popup.present("Bonjour", at: location, immediately: true)
+        precondition(panel.contentView!.layer!.sublayers?.contains { $0.name == "InkFlow" } != true)
         precondition(panel.isVisible && panel.frame.width == 368)
         await app.job?.value
         print("Immediate:", app.result)

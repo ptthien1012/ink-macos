@@ -18,6 +18,12 @@ Ink uses Apple’s on-device language model and a native [Blood](https://github.
 
 **Requires** Apple silicon, macOS 27 or later and Apple Intelligence enabled with the model downloaded.
 
+## Updates
+
+Watch the [popup animation at normal speed and in slow motion](https://skillissuelab.com/ink.html#popup). Enable Reduce Motion in macOS to skip it.
+
+Install 1.1.1 manually if you’re using 1.0 or 1.1. Settings checks for updates when first opened and offers **Check for Updates**. Sparkle verifies signed update archives before installation. If the feed is unavailable, Ink checks the public GitHub release version. Update checks send no selected text. Ad hoc builds may require renewed Accessibility approval.
+
 ## Get started
 
 1. Extract the ZIP, move Ink to Applications, and open it. This preview is ad hoc signed and has no Apple notarization. Gatekeeper may block it. You can also build from source below.
@@ -34,6 +40,8 @@ Accessibility is a broad macOS permission. When selection detection is enabled, 
 Ink keeps the current text in memory, saves preferences locally, and has no translation server or history database. The clipboard is read on request. The input limit is 6,000 UTF-8 bytes. Model output can contain errors.
 
 ## Build
+
+The first build downloads and verifies Sparkle 2.11.2.
 
 Use an Apple silicon Mac with Xcode 27 and [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28) on your PATH. Alternatively, set `BLOOD` to the absolute path of the compiler.
 
