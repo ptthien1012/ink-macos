@@ -136,6 +136,11 @@ import SwiftUI
         print("Popup expanded")
         precondition(panel.frame.width == 368)
         let shell = panel.contentView!
+        func hasFlow(_ root: NSView) -> Bool {
+            root.subviews.contains { $0.identifier?.rawValue == "InkTranslationFlow" }
+        }
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        precondition(hasFlow(shell) == (motion && app.job != nil))
         func flowCount() -> Int { shell.layer?.sublayers?.filter { $0.name == "InkFlow" }.count ?? 0 }
         precondition(flowCount() == (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 1))
         popup.playInkFlow(in: shell, reduceMotion: true)
@@ -149,9 +154,11 @@ import SwiftUI
         print("Popup animation complete")
         await app.job?.value
         precondition(panel.contentView === shell)
+        precondition(!hasFlow(shell))
         popup.dismiss()
         precondition(!panel.isVisible)
         popup.present("Bonjour", at: location, immediately: true)
+        precondition(hasFlow(panel.contentView!) == (motion && app.job != nil))
         precondition(panel.contentView!.layer!.sublayers?.contains { $0.name == "InkFlow" } != true)
         precondition(panel.isVisible && panel.frame.width == 368)
         await app.job?.value
@@ -172,6 +179,11 @@ import SwiftUI
         popup.start()
         await Task.yield()
         popup.closeSettings()
+        app.translate("The sunlight turns the river gold at sunset.")
+        precondition(hasFlow(content) == (motion && app.job != nil))
+        await app.job?.value
+        precondition(!hasFlow(content) && !app.result.isEmpty)
+        print("Translation flow: popup, immediate and main window cleaned up")
         let source = app.source
         popup.settings()
         popup.settings()

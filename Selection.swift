@@ -4,6 +4,48 @@ import Carbon
 import SwiftUI
 import QuartzCore
 
+// A narrow channel outside the text area. Keep the BLOOD window's input
+// handling and the popup's selection/scrolling independent of the animation.
+private struct TranslationFlow: View {
+    @State private var start = Date()
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 60)) { tick in
+            let seconds = tick.date.timeIntervalSince(start)
+            Canvas { context, size in
+                let width = size.width
+                let h = size.height
+                for lane in 0..<2 {
+                    let phase = seconds / 1.55 + Double(lane) * 0.5
+                    let head = (phase - floor(phase)) * (width + 170) - 10
+                    let y = h * 0.55
+                    var wave = Path()
+                    wave.move(to: CGPoint(x: head - 158, y: y))
+                    wave.addCurve(to: CGPoint(x: head, y: y),
+                        control1: CGPoint(x: head - 78, y: y + h * 0.65),
+                        control2: CGPoint(x: head - 40, y: -h * 0.55))
+                    wave.addCurve(to: CGPoint(x: head - 158, y: y),
+                        control1: CGPoint(x: head - 18, y: h * 1.3),
+                        control2: CGPoint(x: head - 76, y: y))
+                    context.fill(wave, with: .linearGradient(
+                        Gradient(colors: [.clear, Color(red: 0.77, green: 0.03, blue: 0.16), .red]),
+                        startPoint: CGPoint(x: head - 158, y: y), endPoint: CGPoint(x: head, y: y)))
+                    for j in 0..<3 {
+                        let x = head + 4 + Double(j) * 7
+                        let dy = sin(seconds * 8 + Double(j)) * h * 0.19
+                        let side = CGFloat(4 - j)
+                        context.fill(Path(CGRect(x: x, y: y + dy - side / 2, width: side, height: side)),
+                                     with: .color(.red.opacity(1 - Double(j) * 0.24)))
+                    }
+                }
+            }
+        }.clipped().accessibilityHidden(true)
+    }
+}
+
+private final class FlowView: NSHostingView<TranslationFlow> {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
     guard !Task.isCancelled else { return nil }
     var value: CFTypeRef?
@@ -100,6 +142,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     private var copyButton: NSButton?
     private var resultTitle: NSTextField?
     private weak var inkFlow: CALayer?
+    private weak var translationFlow: FlowView?
     private var openingFrom: CGRect?
     private weak var openingMask: CALayer?
     private var selected = ""
@@ -111,7 +154,9 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     override init() {
         super.init()
         translator.onChange = { [weak self] in
-            if let self, self.expanded { self.render() }
+            guard let self else { return }
+            if self.expanded { self.render() }
+            self.updateFlow()
         }
         panel.level = .floating
         panel.hidesOnDeactivate = false
@@ -169,12 +214,14 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
 
     @objc private func hide() {
         closeSettings()
+        translationFlow?.removeFromSuperview()
         window?.orderOut(nil)
     }
     @objc private func show() {
         closeSettings()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+        updateFlow()
     }
     @objc private func quit() { NSApp.terminate(nil) }
     @objc private func appChanged(_ note: Notification) {
@@ -228,6 +275,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         self.translationView = nil
         window?.makeFirstResponder(previousResponder)
         previousResponder = nil
+        updateFlow()
     }
 
     func revealSetup() {
@@ -335,6 +383,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     }
 
     @objc func dismiss() {
+        translationFlow?.removeFromSuperview()
         openingMask?.removeAllAnimations()
         panel.contentView?.layer?.mask = nil
         openingMask = nil
@@ -356,6 +405,28 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         openingFrom = nil
         guard panel.isVisible, let root = panel.contentView else { return }
         playInkFlow(in: root, reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    }
+
+    private func updateFlow() {
+        guard translator.job != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              expanded || (!showingSettings && window?.isVisible == true),
+              let root = expanded ? panel.contentView : window?.contentView else {
+            translationFlow?.removeFromSuperview()
+            return
+        }
+        guard translationFlow?.superview !== root else { return }
+        translationFlow?.removeFromSuperview()
+        let flow = FlowView(rootView: TranslationFlow())
+        flow.identifier = NSUserInterfaceItemIdentifier("InkTranslationFlow")
+        flow.sizingOptions = []
+        let inset: CGFloat = expanded ? 2 : 24
+        let height: CGFloat = expanded ? 12 : 18
+        let fromTop: CGFloat = expanded ? 32 : root.bounds.height - 22
+        flow.frame = CGRect(x: inset, y: root.isFlipped ? fromTop : root.bounds.height - fromTop - height,
+                            width: max(0, root.bounds.width - inset * 2), height: height)
+        flow.autoresizingMask = [.width, expanded == root.isFlipped ? .maxYMargin : .minYMargin]
+        root.addSubview(flow)
+        translationFlow = flow
     }
 
     private func reveal(_ root: NSView, from origin: CGRect, in frame: CGRect) {
@@ -472,6 +543,15 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
                 content.string = text
                 content.sizeToFit()
                 content.scrollToBeginningOfDocument(nil)
+                if !translator.result.isEmpty && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                    scroll.wantsLayer = true
+                    let fade = CABasicAnimation(keyPath: "opacity")
+                    fade.fromValue = 0.18
+                    fade.toValue = 1
+                    fade.duration = 0.19
+                    fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    scroll.layer?.add(fade, forKey: "inkResult")
+                }
             }
             return
         }

@@ -166,8 +166,8 @@ enum InkLanguages {
                 guard !Task.isCancelled else { return }
                 status = "Translation failed. Try a shorter passage or another language."
             }
-            revision += 1
             job = nil
+            revision += 1
         }
     }
 }
