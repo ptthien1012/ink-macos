@@ -122,7 +122,7 @@ private struct InkCurrent: Shape {
 }
 
 struct SetupGuide: View {
-    private static let icon = Bundle.main.url(forResource: "Ink", withExtension: "icns")
+    private static let icon = Bundle.main.url(forResource: "InkBubble", withExtension: "icns")
         .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage!
     let trusted: Bool
     let finish: () -> Void
@@ -134,8 +134,14 @@ struct SetupGuide: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(nsImage: Self.icon).resizable().frame(width: 54, height: 54)
-                    .accessibilityHidden(true)
+                HStack(spacing: 6) {
+                    Image(nsImage: Self.icon).resizable().frame(width: 54, height: 54)
+                        .accessibilityLabel("Ink application")
+                    if !trusted {
+                        Label("Drag Ink", systemImage: "hand.draw").font(.headline)
+                    }
+                }.contentShape(Rectangle())
+                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
                 Spacer()
                 Text(trusted ? "02 / 02   READY" : "01 / 02   ACCESSIBILITY")
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
@@ -168,7 +174,7 @@ struct SetupGuide: View {
                     } else {
                         Text("Ink uses Accessibility to read the text you select in other apps and show the translation beside it.")
                         Label("Open Privacy & Security → Accessibility.", systemImage: "1.circle")
-                        Label("Turn on Ink. If it’s missing, click + and choose Ink.app in Applications.", systemImage: "2.circle")
+                        Label("Drag Ink from above into the Accessibility list, then turn it on. Or click + and choose Ink in Applications.", systemImage: "2.circle")
                         if Bundle.main.bundlePath != "/Applications/Ink.app" {
                             Text("Move Ink to Applications and reopen it there before granting access.")
                         } else if requested {

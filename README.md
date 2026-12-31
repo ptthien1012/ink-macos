@@ -26,9 +26,9 @@ Install the latest version manually if you’re using 1.0 or 1.1. From 1.1.1 onw
 
 ## Get started
 
-1. Extract the ZIP, move Ink to Applications, and open it. This preview is ad hoc signed and has no Apple notarization. Gatekeeper may block it. You can also build from source below.
+1. Open the DMG, drag Ink to Applications, then launch it from Applications. This preview is ad hoc signed and has no Apple notarization. Gatekeeper may block it. You can also build from source below.
 2. Choose **INK → Settings** in the menu bar. Pick a language and either **Show icon first** or **Translate immediately**. Click **‹ Translate** to return in the same window.
-3. Choose **Open Accessibility…** in the setup guide and turn on Ink. If Ink is missing, click **+** and select `/Applications/Ink.app`. If `INK !` persists after an update, remove the old entry with **−** and add the new copy. Reopen the guide from **Ink → Settings → Setup guide**. Choose **Not now** to use paste or clipboard translation without granting access.
+3. Choose **Open Accessibility…**, drag the guide’s Ink icon into the Accessibility list and turn on Ink. Alternatively, click **+** and select `/Applications/Ink.app`. If `INK !` persists after an update, remove the old entry with **−** and add the new copy. Reopen the guide from **Ink → Settings → Setup guide**. Choose **Not now** to use paste or clipboard translation without granting access.
 4. Select a passage in another app. If the app hides its selection, copy the passage and press **Control + Option + Command + T** or use **INK → Translate Clipboard**.
 
 <img src="Settings-preview.png" width="560" alt="Ink settings with language, popup modes, clipboard shortcut and Accessibility status">

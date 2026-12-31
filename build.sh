@@ -16,7 +16,7 @@ if [[ ! -d "$sparkle/Sparkle.framework" ]]; then
 fi
 mkdir -p "$bin/lib" ink/lib "$resources" dist/Ink.iconset
 swift Icon.swift
-iconutil -c icns dist/Ink.iconset -o "$resources/Ink.icns"
+iconutil -c icns dist/Ink.iconset -o "$resources/InkBubble.icns"
 cp notices/* "$resources/"
 ditto "$sparkle/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
 cp "$sparkle/LICENSE" "$resources/Sparkle-LICENSE"
