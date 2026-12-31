@@ -68,11 +68,11 @@ import Sparkle
                 case .orderedSame: message = "Latest on GitHub"
                 case .orderedAscending:
                     message = "\(latest) available"
-                    releaseURL = URL(string: "https://github.com/ptthien97/ink-macos/releases/latest")
+                    releaseURL = URL(string: "https://github.com/ptthien1012/ink-macos/releases/latest")
                 }
             } catch {
                 message = "Updates unavailable"
-                releaseURL = URL(string: "https://github.com/ptthien97/ink-macos/releases/latest")
+                releaseURL = URL(string: "https://github.com/ptthien1012/ink-macos/releases/latest")
             }
         }
     }

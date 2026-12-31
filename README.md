@@ -1,4 +1,4 @@
-<p align="center"><img src="Ink.png" width="96" alt="Ink speech bubbles"></p>
+<p align="center"><img src="Ink.png" width="96" alt="Ink speech bubble"></p>
 
 <h1 align="center">Ink for macOS</h1>
 
@@ -22,7 +22,7 @@ Ink uses Apple’s on-device language model and a native [Blood](https://github.
 
 Watch the [popup animation at normal speed and in slow motion](https://skillissuelab.com/ink.html#popup). Enable Reduce Motion in macOS to skip it.
 
-Install 1.1.1 manually if you’re using 1.0 or 1.1. Settings checks for updates when first opened and offers **Check for Updates**. Sparkle verifies signed update archives before installation. If the feed is unavailable, Ink checks the public GitHub release version. Update checks send no selected text. Ad hoc builds may require renewed Accessibility approval.
+Install the latest version manually if you’re using 1.0 or 1.1. From 1.1.1 onward, Settings checks for updates when first opened and offers **Check for Updates**. Sparkle verifies signed update archives before installation. If the feed is unavailable, Ink checks the public GitHub release version. Update checks send no selected text. Ad hoc builds may require renewed Accessibility approval.
 
 ## Get started
 

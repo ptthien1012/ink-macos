@@ -1,7 +1,7 @@
 import AppKit
 
 // Vector artwork in a 1024-unit square, with a transparent macOS margin.
-func draw() {
+func draw(pixels: Int) {
     let tile = NSBezierPath(roundedRect: NSRect(x: 88, y: 88, width: 848, height: 848),
                             xRadius: 190, yRadius: 190)
     NSGradient(starting: NSColor(white: 0.16, alpha: 1),
@@ -9,27 +9,22 @@ func draw() {
     NSColor(white: 0.24, alpha: 1).setStroke()
     tile.lineWidth = 4
     tile.stroke()
-    func bubble(_ color: NSColor, _ rect: CGRect, _ tail: [CGPoint]) {
-        color.setFill()
-        NSBezierPath(roundedRect: rect, xRadius: 76, yRadius: 76).fill()
-        let tip = NSBezierPath()
-        tip.move(to: tail[0])
-        for point in tail.dropFirst() { tip.line(to: point) }
-        tip.close()
-        tip.fill()
+    // Skillissuelab's Ink mark, in its original 24-unit SVG coordinates.
+    let unit: CGFloat = 34
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+        CGPoint(x: 512 + (x - 12) * unit, y: 512 - (y - 12) * unit)
     }
-    bubble(.white, CGRect(x: 384, y: 272, width: 416, height: 352),
-           [.init(x: 592,y: 296), .init(x: 724,y: 184), .init(x: 724,y: 296)])
-    bubble(NSColor(white: 0.07, alpha: 1), CGRect(x: 196, y: 414, width: 488, height: 392),
-           [.init(x: 268,y: 448), .init(x: 268,y: 268), .init(x: 480,y: 448)])
-    bubble(NSColor(srgbRed: 0.94, green: 0.095, blue: 0.205, alpha: 1),
-           CGRect(x: 224, y: 448, width: 424, height: 328),
-           [.init(x: 300,y: 472), .init(x: 300,y: 340), .init(x: 452,y: 472)])
-    NSColor.white.setFill()
-    for y in [508, 668] { NSRect(x: 340, y: CGFloat(y), width: 192, height: 48).fill() }
-    NSRect(x: 402, y: 552, width: 68, height: 120).fill()
-    NSColor(white: 0.07, alpha: 1).setFill()
-    NSRect(x: 464, y: 324, width: 248, height: 44).fill()
+    let bubble = NSBezierPath()
+    bubble.move(to: point(4, 4))
+    for p in [point(20, 4), point(20, 17), point(16, 17), point(16, 21),
+              point(11, 17), point(4, 17)] { bubble.line(to: p) }
+    bubble.close()
+    bubble.lineJoinStyle = .round
+    bubble.lineWidth = max(0.55 * unit, 1024 / CGFloat(pixels))
+    NSColor.white.setStroke()
+    bubble.stroke()
+    NSColor(srgbRed: 236/255, green: 48/255, blue: 19/255, alpha: 1).setFill()
+    NSRect(origin: point(10, 12.5), size: NSSize(width: 4*unit, height: 4*unit)).fill()
 }
 
 for base in [16, 32, 128, 256, 512] {
@@ -41,7 +36,7 @@ for base in [16, 32, 128, 256, 512] {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: image)!
         NSGraphicsContext.current!.cgContext.scaleBy(x: CGFloat(n)/1024, y: CGFloat(n)/1024)
-        draw()
+        draw(pixels: n)
         NSGraphicsContext.restoreGraphicsState()
         let suffix = scale == 2 ? "@2x" : ""
         let path = "dist/Ink.iconset/icon_\(base)x\(base)\(suffix).png"
