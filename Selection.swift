@@ -155,10 +155,15 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
             MainActor.assumeIsolated { Selection.shared.refresh() }
         }
-        if !AXIsProcessTrusted() && enabled && !defaults.bool(forKey: "introduced") {
-            defaults.set(true, forKey: "introduced")
-            DispatchQueue.main.async { self.settings() }
+        if Self.needsGuide(enabled: enabled, trusted: AXIsProcessTrusted(),
+                           skippedBuild: defaults.string(forKey: "skipSetupBuild")) {
+            DispatchQueue.main.async { self.openPreferences(guide: true) }
         }
+    }
+
+    static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "dev" }
+    static func needsGuide(enabled: Bool, trusted: Bool, skippedBuild: String?) -> Bool {
+        enabled && !trusted && skippedBuild != build
     }
 
     @objc private func hide() {
@@ -197,13 +202,17 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     }
 
     @objc func settings() {
+        openPreferences(guide: false)
+    }
+
+    func openPreferences(guide: Bool) {
         dismiss()
         guard let window, let content = window.contentView else { return }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         guard !showingSettings else { return }
         previousResponder = window.firstResponder
-        let host = NSHostingView(rootView: PreferencesView { [weak self] in self?.closeSettings() })
+        let host = NSHostingView(rootView: PreferencesView(showGuide: guide) { [weak self] in self?.closeSettings() })
         host.sizingOptions = []
         host.frame = content.bounds
         host.autoresizingMask = [.width, .height]

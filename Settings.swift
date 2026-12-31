@@ -94,7 +94,114 @@ private struct UpdateRow: View {
 }
 #endif
 
+private struct InkCurrent: Shape {
+    var progress: CGFloat
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        let x = rect.width * (progress * 2 - 0.5)
+        let y = rect.midY
+        var p = Path()
+        p.move(to: CGPoint(x: -rect.width, y: y))
+        p.addLine(to: CGPoint(x: x - 210, y: y))
+        p.addCurve(to: CGPoint(x: x + 160, y: y),
+                   control1: CGPoint(x: x - 36, y: y + 2),
+                   control2: CGPoint(x: x - 12, y: -24))
+        p.addLine(to: CGPoint(x: 2 * rect.width, y: y))
+        p.addLine(to: CGPoint(x: 2 * rect.width, y: y + 2))
+        p.addLine(to: CGPoint(x: x + 160, y: y + 2))
+        p.addCurve(to: CGPoint(x: x - 210, y: y + 2),
+                   control1: CGPoint(x: x + 40, y: y + 2),
+                   control2: CGPoint(x: x - 100, y: y + 24))
+        p.addLine(to: CGPoint(x: -rect.width, y: y + 2))
+        p.closeSubpath()
+        return p
+    }
+}
+
+struct SetupGuide: View {
+    private static let icon = Bundle.main.url(forResource: "Ink", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage!
+    let trusted: Bool
+    let finish: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+    @State private var requested = false
+    private let crimson = Color(red: 0.81, green: 0.055, blue: 0.16)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Image(nsImage: Self.icon).resizable().frame(width: 54, height: 54)
+                    .accessibilityHidden(true)
+                Spacer()
+                Text(trusted ? "02 / 02   READY" : "01 / 02   ACCESSIBILITY")
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }.padding(.horizontal, 28).padding(.top, 24)
+            ZStack {
+                InkCurrent(progress: reduceMotion ? 0.5 : progress)
+                    .fill(LinearGradient(colors: [crimson, Color(red: 1, green: 0.19, blue: 0.07), crimson], startPoint: .leading, endPoint: .trailing))
+                InkCurrent(progress: reduceMotion ? 0.42 : progress * 0.92)
+                    .fill(crimson.opacity(0.84)).scaleEffect(x: 1, y: -0.65)
+            }.frame(height: 50).clipped().accessibilityHidden(true)
+            .task(id: trusted) {
+                progress = 0
+                guard !reduceMotion else { return }
+                await Task.yield()
+                withAnimation(.easeInOut(duration: 1.9)) { progress = 1 }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(trusted ? "You’re ready to translate." : "Translate where you read.")
+                        .font(.system(size: 27, weight: .semibold))
+                    if trusted {
+                        Label("Accessibility allowed", systemImage: "checkmark.circle.fill")
+                        if UserDefaults.standard.bool(forKey: "paused") {
+                            Text("Turn on Selection translation in Ink Settings, then select a sentence in Notes.")
+                        } else {
+                            Text("Select a sentence in another app, like Notes. " +
+                                 (UserDefaults.standard.bool(forKey: "immediate") ? "Ink will show the translation below it." : "Click the floating INK button to translate."))
+                        }
+                    } else {
+                        Text("Ink uses Accessibility to read the text you select in other apps and show the translation beside it.")
+                        Label("Open Privacy & Security → Accessibility.", systemImage: "1.circle")
+                        Label("Turn on Ink. If it’s missing, click + and choose Ink.app in Applications.", systemImage: "2.circle")
+                        if Bundle.main.bundlePath != "/Applications/Ink.app" {
+                            Text("Move Ink to Applications and reopen it there before granting access.")
+                        } else if requested {
+                            Text("Still blocked? Remove the old Ink entry with −, then add Ink again. This screen updates automatically.")
+                        } else {
+                            Text("Prefer to skip? You can still paste text into Ink.")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }.font(.system(size: 15)).lineSpacing(2)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 32)
+            }
+            HStack {
+                if !trusted {
+                    Button("Not now") {
+                        UserDefaults.standard.set(Selection.build, forKey: "skipSetupBuild")
+                        finish()
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+                Button(trusted ? "Done" : "Open Accessibility…") {
+                    if trusted { finish(); return }
+                    requested = true
+                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                }.buttonStyle(.borderedProminent).controlSize(.large).tint(crimson)
+            }.padding(.horizontal, 32).padding(.vertical, 20)
+        }.background(Color(white: 0.035)).preferredColorScheme(.dark)
+    }
+}
+
 struct PreferencesView: View {
+    @State var showGuide = false
     let back: () -> Void
     @AppStorage("target") private var target = "Vietnamese"
     @AppStorage("paused") private var paused = false
@@ -117,6 +224,22 @@ struct PreferencesView: View {
     private static let languages = InkLanguages.targets
 
     var body: some View {
+        Group {
+            if showGuide {
+                SetupGuide(trusted: trusted, finish: back)
+            } else {
+                preferences
+            }
+        }.task {
+            while !Task.isCancelled {
+                trusted = AXIsProcessTrusted()
+                ready = SystemLanguageModel.default.availability == .available
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var preferences: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Button(action: back) {
@@ -135,13 +258,6 @@ struct PreferencesView: View {
         }
         .background(Color(white: 9/255))
         .preferredColorScheme(.dark).tint(accent)
-        .task {
-            while !Task.isCancelled {
-                trusted = AXIsProcessTrusted()
-                ready = SystemLanguageModel.default.availability == .available
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
         .onChange(of: target) { Selection.shared.preferencesChanged() }
         .onChange(of: paused) { Selection.shared.preferencesChanged() }
         .onChange(of: immediate) { Selection.shared.preferencesChanged() }
@@ -183,11 +299,11 @@ struct PreferencesView: View {
             HStack {
                 row("Accessibility", trusted ? "Allowed for text selection." : "Floating icon blocked. Enable Ink in Accessibility.")
                 Spacer()
-                Button(trusted ? "Manage…" : "Open System Settings…") {
-                    if !trusted {
-                        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-                    }
+                Button("Setup guide") { showGuide = true }
+                if trusted {
+                    Button("Manage…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    }
                 }
             }
             HStack {

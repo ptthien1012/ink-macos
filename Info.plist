@@ -10,8 +10,8 @@
 <key>SUPublicEDKey</key><string>ADXIyrGKKaGU1cyf20eeOfEluX33rl4Y9Ln2RIX/Qfo=</string>
 <key>SUEnableAutomaticChecks</key><false/>
 <key>SUAllowsAutomaticUpdates</key><false/>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>1.1.2</string>
+<key>CFBundleVersion</key><string>5</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>NSServices</key><array><dict>
 <key>NSMenuItem</key><dict><key>default</key><string>Translate with Ink</string></dict>

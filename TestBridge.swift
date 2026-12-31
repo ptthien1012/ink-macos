@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 @main struct TestBridge {
     @MainActor static func main() async {
@@ -140,7 +141,14 @@ import AppKit
         main.isReleasedWhenClosed = false
         main.makeKeyAndOrderFront(nil)
         let content = main.contentView!
+        precondition(Selection.needsGuide(enabled: true, trusted: false, skippedBuild: nil))
+        precondition(Selection.needsGuide(enabled: true, trusted: false, skippedBuild: "old"))
+        precondition(!Selection.needsGuide(enabled: true, trusted: false, skippedBuild: Selection.build))
+        precondition(!Selection.needsGuide(enabled: false, trusted: false, skippedBuild: nil))
+        precondition(!Selection.needsGuide(enabled: true, trusted: true, skippedBuild: nil))
         popup.start()
+        await Task.yield()
+        popup.closeSettings()
         let source = app.source
         popup.settings()
         popup.settings()
@@ -157,6 +165,23 @@ import AppKit
         precondition(view.frame.width == 490)
         popup.closeSettings()
         precondition(main.contentView === content && source == app.source)
+        popup.openPreferences(guide: true)
+        precondition(popup.showingSettings && main.contentView !== content)
+        popup.closeSettings()
+        precondition(main.contentView === content)
+        NSApp.applicationIconImage = NSImage(contentsOfFile: "Ink.png")!
+        for trusted in [false, true] {
+            let guide = NSHostingView(rootView: SetupGuide(trusted: trusted) {})
+            guide.sizingOptions = []
+            guide.frame = content.bounds
+            main.contentView = guide
+            try? await Task.sleep(for: .milliseconds(940))
+            let image = guide.bitmapImageRepForCachingDisplay(in: guide.bounds)!
+            guide.cacheDisplay(in: guide.bounds, to: image)
+            try! image.representation(using: .png, properties: [:])!.write(to:
+                URL(fileURLWithPath: ".toolchain/guide-\(trusted).png"))
+        }
+        print("Setup: first launch, skipped, paused, granted, reopened")
         main.close()
     }
 }
