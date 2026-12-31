@@ -5,6 +5,28 @@ import SwiftUI
     @MainActor static func main() async {
         setbuf(stdout, nil)
         _ = NSApplication.shared
+        if CommandLine.arguments.contains("--preview-setup") {
+            NSApp.applicationIconImage = NSImage(contentsOfFile: "Ink.png")!
+            let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 520, height: 490),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            let guide = NSHostingView(rootView: SetupGuide(trusted: false, installed: true) {})
+            guide.isHidden = false
+            guide.sizingOptions = []
+            guide.frame = window.contentView!.bounds
+            window.contentView = guide
+            window.ignoresMouseEvents = true
+            window.orderBack(nil)
+            let start = Date()
+            for frame in 0..<150 {
+                let wait = Double(frame) / 15 - Date().timeIntervalSince(start)
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                let image = guide.bitmapImageRepForCachingDisplay(in: guide.bounds)!
+                guide.cacheDisplay(in: guide.bounds, to: image)
+                try! image.representation(using: .png, properties: [:])!.write(to:
+                    URL(fileURLWithPath: ".toolchain/preview-\(frame).png"))
+            }
+            return
+        }
         if CommandLine.arguments.contains("--fixture") {
             NSApp.setActivationPolicy(.regular)
             let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 320, height: 100),
@@ -147,6 +169,7 @@ import SwiftUI
         precondition(!Selection.needsGuide(enabled: false, trusted: false, skippedBuild: nil))
         precondition(!Selection.needsGuide(enabled: true, trusted: true, skippedBuild: nil))
         popup.start()
+        popup.start()
         await Task.yield()
         popup.closeSettings()
         let source = app.source
@@ -170,17 +193,35 @@ import SwiftUI
         popup.closeSettings()
         precondition(main.contentView === content)
         NSApp.applicationIconImage = NSImage(contentsOfFile: "Ink.png")!
+        let url = URL(fileURLWithPath: "/Applications/Ink.app", isDirectory: true)
+        let item = InkFileHandle.dragItem(url: url, icon: NSApp.applicationIconImage,
+                                          center: NSPoint(x: 50, y: 60))
+        precondition(item.draggingFrame == NSRect(x: 18, y: 28, width: 64, height: 64))
+        let dragBoard = NSPasteboard.withUniqueName()
+        defer { dragBoard.releaseGlobally() }
+        precondition(dragBoard.writeObjects([item.item as! NSPasteboardWriting]))
+        precondition(dragBoard.string(forType: .fileURL) == url.absoluteString)
+        print("Setup drag:", url.path)
+        var completions = 0
         for trusted in [false, true] {
-            let guide = NSHostingView(rootView: SetupGuide(trusted: trusted) {})
+            let guide = NSHostingView(rootView: SetupGuide(trusted: trusted) {
+                completions += 1
+                main.contentView = content
+            })
             guide.sizingOptions = []
             guide.frame = content.bounds
             main.contentView = guide
-            try? await Task.sleep(for: .milliseconds(940))
+            try? await Task.sleep(for: .milliseconds(875))
+            if trusted && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { continue }
             let image = guide.bitmapImageRepForCachingDisplay(in: guide.bounds)!
             guide.cacheDisplay(in: guide.bounds, to: image)
             try! image.representation(using: .png, properties: [:])!.write(to:
                 URL(fileURLWithPath: ".toolchain/guide-\(trusted).png"))
+            if !trusted { precondition(completions == 0) }
         }
+        try? await Task.sleep(for: .milliseconds(850))
+        precondition(completions == 1 && main.contentView === content)
+        print("Permission completion: returned to translator once")
         print("Setup: first launch, skipped, paused, granted, reopened")
         main.close()
     }

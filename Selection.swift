@@ -123,6 +123,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     }
 
     func start() {
+        guard statusItem == nil else { return }
         window = NSApp.windows.first { $0 !== panel && $0.canBecomeKey }
         window?.minSize = NSSize(width: 490, height: 460)
         if let close = window?.standardWindowButton(.closeButton) {
@@ -227,6 +228,13 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         self.translationView = nil
         window?.makeFirstResponder(previousResponder)
         previousResponder = nil
+    }
+
+    func revealSetup() {
+        guard showingSettings, window?.isVisible == true else { return }
+        refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
     }
 
     func preferencesChanged() {

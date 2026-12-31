@@ -121,41 +121,198 @@ private struct InkCurrent: Shape {
     }
 }
 
+// All positions are whole pixels on a three-point grid. The repeating sequence
+// has a bounded height and drains from left to right before starting again.
+private struct PixelRain: View {
+    let still: Bool
+    @State private var start = Date()
+    private let colors = [0x70051d, 0xb40829, 0xe51334, 0xff3543, 0xff9380].map {
+        Color(red: Double($0 >> 16) / 255, green: Double(($0 >> 8) & 255) / 255,
+              blue: Double($0 & 255) / 255)
+    }
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 18, paused: still)) { tick in
+            let t = still ? 5.4 : max(0, tick.date.timeIntervalSince(start)).truncatingRemainder(dividingBy: 10)
+            Canvas { context, size in
+                let width = Int(size.width / 3), floor = Int(size.height / 3) - 1
+                func block(_ x: Int, _ y: Int, _ w: Int, _ h: Int, _ shade: Int) {
+                    let rect = CGRect(x: x * 3, y: y * 3, width: w * 3, height: h * 3)
+                    context.fill(Path(rect), with: .color(colors[shade]))
+                }
+                block(0, floor, width + 1, 1, 0)
+                for i in 0...(width / 9) {
+                    let x = i * 9 + 4
+                    let delay = Double((i * 13 + 5) % 23) * 0.075
+                    let drain = max(0, t - 8.1 - Double(x) / Double(width) * 1.1)
+                    let base = floor + Int(drain * 24)
+                    for layer in 0..<(2 + (i * 7 + 1) % 3) {
+                        let age = t - delay - Double(layer) * 1.75
+                        guard age >= 0 else { break }
+                        let surface = base - layer * 3
+                        if age < 0.84 {
+                            let y = Int(pow(age / 0.84, 2) * Double(surface + 1)) - 1
+                            block(x, y - 6, 1, 3, 2)
+                            block(x - 1, y - 4, 3, 4, 2)
+                            block(x - 2, y - 3, 5, 3, 2)
+                            block(x - 1, y, 3, 1, 1)
+                            block(x - 1, y - 3, 1, 2, 4)
+                            block(x + 1, y - 1, 2, 1, 1)
+                        } else {
+                            block(x - 4, surface - 2, 9, 2, 1)
+                            block(x - 3, surface - 3, 7, 2, 2)
+                            block(x - 2, surface - 3, 4, 1, 3)
+                            if age < 1.16 {
+                                let frame = Int((age - 0.84) * 15)
+                                for sign in [-1, 1] {
+                                    block(x + sign * (3 + frame), surface - [4, 6, 7, 6, 4][frame], 1, 1, 3)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Supply the application as a Finder file URL even when System Settings is frontmost.
+final class InkFileHandle: NSView, NSDraggingSource {
+    var icon = NSImage()
+    private var start: NSPoint?
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func mouseDown(with event: NSEvent) {
+        start = event.locationInWindow
+        NSCursor.closedHand.set()
+    }
+    override func mouseUp(with event: NSEvent) {
+        start = nil
+        NSCursor.openHand.set()
+    }
+    static func dragItem(url: URL, icon: NSImage, center: NSPoint) -> NSDraggingItem {
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(NSRect(x: center.x - 32, y: center.y - 32, width: 64, height: 64),
+                              contents: icon)
+        return item
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, hypot(event.locationInWindow.x - start.x,
+                               event.locationInWindow.y - start.y) >= 3 else { return }
+        self.start = nil
+        let item = Self.dragItem(url: Bundle.main.bundleURL, icon: icon,
+                                 center: convert(event.locationInWindow, from: nil))
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+    func draggingSession(_ session: NSDraggingSession,
+                         sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy, .link, .generic] : []
+    }
+}
+
+private struct FileDragArea: NSViewRepresentable {
+    let icon: NSImage
+    func makeNSView(context: Context) -> InkFileHandle { InkFileHandle() }
+    func updateNSView(_ view: InkFileHandle, context: Context) { view.icon = icon }
+}
+
+private struct InkCurtain: View, Animatable {
+    var progress: Double
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let columns = Int(ceil(size.width / 12))
+            let rows = Int(ceil(size.height / 6)) + 6
+            for i in 0..<columns {
+                let delay = Double((i * 17 + i * i * 3) % 29) / 150
+                let fall = min(1, max(0, (progress - delay) / 0.36))
+                let clear = min(1, max(0, (progress - 0.59 - delay) / 0.21))
+                let top = Int(clear * clear * Double(rows)) * 6
+                let bottom = Int(fall * fall * Double(rows)) * 6
+                guard bottom > top else { continue }
+                let x = i * 12
+                let shade = 0.65 + Double(i % 5) * 0.035
+                context.fill(Path(CGRect(x: x, y: top, width: 12, height: bottom - top)),
+                             with: .color(Color(red: shade, green: 0.025, blue: 0.13)))
+                context.fill(Path(CGRect(x: x, y: bottom - 6, width: 12, height: 6)),
+                             with: .color(Color(red: 1, green: 0.15, blue: 0.21)))
+                if i % 3 == 0 {
+                    context.fill(Path(CGRect(x: x + 3, y: bottom + 12, width: 6, height: 12)),
+                                 with: .color(.red))
+                }
+            }
+        }
+    }
+}
+
 struct SetupGuide: View {
     private static let icon = Bundle.main.url(forResource: "InkBubble", withExtension: "icns")
         .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage!
     let trusted: Bool
+    var installed = Bundle.main.bundlePath == "/Applications/Ink.app"
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
     @State private var requested = false
+    @State private var opening = false
+    @State private var curtain = 0.0
+    @State private var demonstrateDrag = false
     private let crimson = Color(red: 0.81, green: 0.055, blue: 0.16)
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(nsImage: Self.icon).resizable().frame(width: 54, height: 54)
                         .accessibilityLabel("Ink application")
                     if !trusted {
-                        Label("Drag Ink", systemImage: "hand.draw").font(.headline)
+                        Text("Drag Ink").font(.headline)
+                        Image(systemName: "hand.point.up.left.fill")
+                            .offset(x: demonstrateDrag ? 14 : 0)
+                            .padding(.trailing, 20).accessibilityHidden(true)
+                            .task(id: requested) {
+                                demonstrateDrag = false
+                                guard !reduceMotion else { return }
+                                try? await Task.sleep(for: .milliseconds(350))
+                                guard !Task.isCancelled else { return }
+                                withAnimation(.easeInOut(duration: 0.7).repeatCount(4, autoreverses: true)) {
+                                    demonstrateDrag = true
+                                }
+                            }
                     }
-                }.contentShape(Rectangle())
-                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
+                }.padding(.leading, 4)
+                .background(RoundedRectangle(cornerRadius: 12).fill(.white.opacity(trusted ? 0 : 0.06)))
+                .overlay {
+                    if !trusted {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(.white.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        FileDragArea(icon: Self.icon)
+                            .help("Drag Ink.app into the Accessibility list in System Settings")
+                    }
+                }
                 Spacer()
                 Text(trusted ? "02 / 02   READY" : "01 / 02   ACCESSIBILITY")
                     .font(.system(size: 12, weight: .medium, design: .monospaced))
                     .foregroundStyle(.secondary)
             }.padding(.horizontal, 28).padding(.top, 24)
             ZStack {
-                InkCurrent(progress: reduceMotion ? 0.5 : progress)
-                    .fill(LinearGradient(colors: [crimson, Color(red: 1, green: 0.19, blue: 0.07), crimson], startPoint: .leading, endPoint: .trailing))
-                InkCurrent(progress: reduceMotion ? 0.42 : progress * 0.92)
-                    .fill(crimson.opacity(0.84)).scaleEffect(x: 1, y: -0.65)
-            }.frame(height: 50).clipped().accessibilityHidden(true)
+                if trusted {
+                    InkCurrent(progress: reduceMotion ? 0.5 : progress)
+                        .fill(LinearGradient(colors: [crimson, Color(red: 1, green: 0.19, blue: 0.07), crimson], startPoint: .leading, endPoint: .trailing))
+                    InkCurrent(progress: reduceMotion ? 0.42 : progress * 0.92)
+                        .fill(crimson.opacity(0.84)).scaleEffect(x: 1, y: -0.65)
+                } else {
+                    PixelRain(still: reduceMotion)
+                }
+            }.frame(height: 66).clipped().padding(.bottom, 14).accessibilityHidden(true)
             .task(id: trusted) {
                 progress = 0
-                guard !reduceMotion else { return }
+                guard trusted && !reduceMotion else { return }
                 await Task.yield()
                 withAnimation(.easeInOut(duration: 1.9)) { progress = 1 }
             }
@@ -175,7 +332,7 @@ struct SetupGuide: View {
                         Text("Ink uses Accessibility to read the text you select in other apps and show the translation beside it.")
                         Label("Open Privacy & Security → Accessibility.", systemImage: "1.circle")
                         Label("Drag Ink from above into the Accessibility list, then turn it on. Or click + and choose Ink in Applications.", systemImage: "2.circle")
-                        if Bundle.main.bundlePath != "/Applications/Ink.app" {
+                        if !installed {
                             Text("Move Ink to Applications and reopen it there before granting access.")
                         } else if requested {
                             Text("Still blocked? Remove the old Ink entry with −, then add Ink again. This screen updates automatically.")
@@ -195,14 +352,39 @@ struct SetupGuide: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Button(trusted ? "Done" : "Open Accessibility…") {
-                    if trusted { finish(); return }
-                    requested = true
-                    _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                }.buttonStyle(.borderedProminent).controlSize(.large).tint(crimson)
+                if !trusted {
+                    Button("Open Accessibility…") {
+                        guard !opening else { return }
+                        opening = true
+                        requested = NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+                    }.buttonStyle(.borderedProminent).controlSize(.large).tint(crimson)
+                        .disabled(opening)
+                        .task(id: opening) {
+                            guard opening else { return }
+                            try? await Task.sleep(for: .seconds(1))
+                            opening = false
+                        }
+                }
             }.padding(.horizontal, 32).padding(.vertical, 20)
         }.background(Color(white: 0.035)).preferredColorScheme(.dark)
+        .overlay {
+            if !reduceMotion {
+                InkCurtain(progress: curtain).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .task(id: trusted) {
+            curtain = 0
+            guard trusted else { return }
+            Selection.shared.revealSetup()
+            if !reduceMotion {
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled else { return }
+                withAnimation(.linear(duration: 1.15)) { curtain = 1 }
+                try? await Task.sleep(for: .milliseconds(1200))
+            }
+            guard !Task.isCancelled else { return }
+            finish()
+        }
     }
 }
 
@@ -232,7 +414,13 @@ struct PreferencesView: View {
     var body: some View {
         Group {
             if showGuide {
-                SetupGuide(trusted: trusted, finish: back)
+                SetupGuide(trusted: trusted) {
+                    if trusted && !AXIsProcessTrusted() {
+                        trusted = false
+                    } else {
+                        back()
+                    }
+                }
             } else {
                 preferences
             }
@@ -305,7 +493,7 @@ struct PreferencesView: View {
             HStack {
                 row("Accessibility", trusted ? "Allowed for text selection." : "Floating icon blocked. Enable Ink in Accessibility.")
                 Spacer()
-                Button("Setup guide") { showGuide = true }
+                if !trusted { Button("Setup guide") { showGuide = true } }
                 if trusted {
                     Button("Manage…") {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
