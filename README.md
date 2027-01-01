@@ -5,7 +5,7 @@
 <p align="center">Select a sentence. See the translation right below it, on your Mac.</p>
 
 <p align="center">
-  <a href="https://skillissuelab.com/ink.html"><strong>Download Ink</strong></a> ·
+  <a href="https://github.com/ptthien1012/ink-macos/releases/latest"><strong>Download Ink</strong></a> ·
   <a href="https://skillissuelab.com/ink.html#demo">Watch the full demo</a> ·
   <a href="#build">Build from source</a>
 </p>
@@ -24,7 +24,7 @@ Switch between light and dark in **Settings**. Ink remembers the choice for the 
 
 Watch the [translation popup in action](https://skillissuelab.com/ink.html#popup). A crimson wave moves while Ink translates, then the result fades in.
 
-Install the latest version manually if you’re using 1.0 or 1.1. From 1.1.1 onward, Settings checks for updates when first opened and offers **Check for Updates**. Sparkle verifies signed update archives before installation. If the feed is unavailable, Ink checks the public GitHub release version. Update checks send no selected text. Ad hoc builds may require renewed Accessibility approval.
+Use **Settings → Check for Updates** or opt into **Automatic Updates** for background checks, downloads and installation on quit. Automatic updates are off by default. Sparkle verifies signed archives from GitHub Releases. Update checks send no selected text. Ad hoc builds may require renewed Accessibility approval.
 
 ## Get started
 

@@ -12,14 +12,22 @@ import Sparkle
     @Published private(set) var message = ""
     @Published private(set) var releaseURL: URL?
     private struct Release: Decodable { let tag_name: String }
-    private var requested = false
+    @Published private(set) var automatic = false
     private lazy var controller = SPUStandardUpdaterController(
         startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
 
-    func checkIfNeeded() {
-        guard !requested, Bundle.main.bundleIdentifier == "local.ink.translate" else { return }
-        requested = true
-        check()
+    func start() {
+        guard Bundle.main.bundleIdentifier == "local.ink.translate" else { return }
+        let updater = controller.updater
+        automatic = updater.automaticallyChecksForUpdates && updater.automaticallyDownloadsUpdates
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        let updater = controller.updater
+        if enabled { updater.automaticallyChecksForUpdates = true }
+        updater.automaticallyDownloadsUpdates = enabled
+        if !enabled { updater.automaticallyChecksForUpdates = false }
+        start()
     }
 
     func check() {
@@ -45,6 +53,7 @@ import Sparkle
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
+        start()
         guard error != nil, message == "Checking…" else {
             checking = false
             return
@@ -82,6 +91,8 @@ import Sparkle
 private struct UpdateRow: View {
     @ObservedObject var updates = InkUpdates.shared
     var body: some View {
+        Toggle("Automatic Updates", isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
+            .toggleStyle(.switch).frame(maxWidth: .infinity, alignment: .leading)
         HStack {
             Text("Ink \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(.system(size: 14, weight: .semibold))
@@ -90,7 +101,7 @@ private struct UpdateRow: View {
             if let url = updates.releaseURL { Link("GitHub", destination: url) }
             Button(updates.version == nil ? "Check for Updates" : "Update Ink") { updates.check() }
                 .disabled(updates.checking)
-        }.onAppear { updates.checkIfNeeded() }
+        }.onAppear { updates.start() }
     }
 }
 #endif
@@ -262,6 +273,7 @@ struct SetupGuide: View {
     @State private var requested = false
     @State private var opening = false
     @State private var curtain = 0.0
+    @State private var continuing = false
     @State private var demonstrateDrag = false
     private let crimson = Color(red: 0.81, green: 0.055, blue: 0.16)
 
@@ -311,12 +323,6 @@ struct SetupGuide: View {
                     PixelRain(still: reduceMotion)
                 }
             }.frame(height: 66).clipped().padding(.bottom, 14).accessibilityHidden(true)
-            .task(id: trusted) {
-                progress = 0
-                guard trusted && !reduceMotion else { return }
-                await Task.yield()
-                withAnimation(.easeInOut(duration: 1.9)) { progress = 1 }
-            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     Text(trusted ? "You’re ready to translate." : "Translate where you read.")
@@ -353,7 +359,12 @@ struct SetupGuide: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                if !trusted {
+                if trusted {
+                    Button("Start translating") { continuing = true }
+                        .buttonStyle(.borderedProminent).controlSize(.large).tint(crimson)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(continuing)
+                } else {
                     Button("Open Accessibility…") {
                         guard !opening else { return }
                         opening = true
@@ -375,11 +386,14 @@ struct SetupGuide: View {
         }
         .task(id: trusted) {
             curtain = 0
-            guard trusted else { return }
-            Selection.shared.revealSetup()
+            progress = 0.5
+            continuing = false
+            if trusted { Selection.shared.revealSetup() }
+        }
+        .task(id: continuing && trusted) {
+            guard continuing && trusted else { return }
             if !reduceMotion {
-                try? await Task.sleep(for: .milliseconds(220))
-                guard !Task.isCancelled else { return }
+                withAnimation(.easeInOut(duration: 0.8)) { progress = 1 }
                 withAnimation(.linear(duration: 1.15)) { curtain = 1 }
                 try? await Task.sleep(for: .milliseconds(1200))
             }

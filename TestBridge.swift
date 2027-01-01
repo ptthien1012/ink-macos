@@ -224,7 +224,6 @@ import SwiftUI
             guide.frame = content.bounds
             main.contentView = guide
             try? await Task.sleep(for: .milliseconds(875))
-            if trusted && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { continue }
             let image = guide.bitmapImageRepForCachingDisplay(in: guide.bounds)!
             guide.cacheDisplay(in: guide.bounds, to: image)
             try! image.representation(using: .png, properties: [:])!.write(to:
@@ -232,6 +231,12 @@ import SwiftUI
             if !trusted { precondition(completions == 0) }
         }
         try? await Task.sleep(for: .milliseconds(850))
+        precondition(completions == 0 && main.contentView !== content)
+        let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: main.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        precondition(main.performKeyEquivalent(with: enter))
+        try? await Task.sleep(for: .milliseconds(1600))
         precondition(completions == 1 && main.contentView === content)
         print("Permission completion: returned to translator once")
         print("Setup: first launch, skipped, paused, granted, reopened")

@@ -170,6 +170,9 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
 
     func start() {
         guard statusItem == nil else { return }
+        #if canImport(Sparkle)
+        InkUpdates.shared.start()
+        #endif
         window = NSApp.windows.first { $0 !== panel && $0.canBecomeKey }
         window?.minSize = NSSize(width: 490, height: 460)
         if let close = window?.standardWindowButton(.closeButton) {
