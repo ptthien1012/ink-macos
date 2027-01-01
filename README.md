@@ -20,7 +20,7 @@ Ink uses Apple’s on-device language model and a native [Blood](https://github.
 
 ## Updates
 
-Switch between light and dark in **Settings**. Ink remembers the choice for the translator, settings and selection popup. A red and white pixel wave reveals the new theme. Enable Reduce Motion in macOS for instant switching.
+Switch between light and dark in **Settings**. Ink remembers the choice for the translator, settings and selection popup. A red and white pixel wave reveals the new theme. Enable Reduce Motion in macOS for instant switching. Turn on **Open at Login** to launch Ink when you sign in to macOS.
 
 Watch the [translation popup in action](https://skillissuelab.com/ink.html#popup). A crimson wave moves while Ink translates, then the result fades in.
 

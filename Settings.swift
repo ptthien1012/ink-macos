@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import FoundationModels
 #if canImport(Sparkle)
@@ -389,6 +390,8 @@ struct SetupGuide: View {
 }
 
 struct PreferencesView: View {
+    @State private var login = SMAppService.mainApp.status
+    @State private var loginError = false
     @AppStorage("lightMode") private var light = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var wave = 0
@@ -433,6 +436,7 @@ struct PreferencesView: View {
             while !Task.isCancelled {
                 trusted = AXIsProcessTrusted()
                 ready = SystemLanguageModel.default.availability == .available
+                login = SMAppService.mainApp.status
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -493,6 +497,23 @@ struct PreferencesView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 16) {
+            Toggle("Open at Login", isOn: Binding(get: { login == .enabled }, set: { enabled in
+                let service = SMAppService.mainApp
+                loginError = false
+                do {
+                    if enabled && service.status == .requiresApproval {
+                        SMAppService.openSystemSettingsLoginItems()
+                    } else if enabled { try service.register() }
+                    else { try service.unregister() }
+                } catch { loginError = true }
+                login = service.status
+            })).toggleStyle(.switch).frame(maxWidth: .infinity, alignment: .leading)
+            if login == .requiresApproval || loginError {
+                Button(login == .requiresApproval ? "Allow Ink in Login Items…" : "Couldn’t save. Check Login Items…") {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+            Divider()
             HStack {
                 row("Translate to", InkLanguages.extra[target] == nil ? "Ink detects the source language." : "Requires downloaded translation languages.")
                 Spacer()
