@@ -202,6 +202,11 @@ public func action(_ op: UInt64, _ bytes: UnsafePointer<UInt8>?, _ length: Int) 
 @MainActor @_cdecl("ink_read")
 public func readText(_ key: UInt64, _ out: UnsafeMutablePointer<UInt8>, _ capacity: Int) -> Int {
     let app = Translator.shared
+    if key == 4 {
+        guard capacity > 0 else { return 0 }
+        out[0] = UserDefaults.standard.bool(forKey: "lightMode") ? 49 : 48
+        return 1
+    }
     let text = key == 0 ? app.source : key == 1 ? app.result : key == 2 ? app.status : app.target
     guard text.utf8.count <= capacity else { return 0 }
     for (index, byte) in text.utf8.enumerated() { out[index] = byte }

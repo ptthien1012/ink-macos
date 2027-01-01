@@ -366,7 +366,7 @@ struct SetupGuide: View {
                         }
                 }
             }.padding(.horizontal, 32).padding(.vertical, 20)
-        }.background(Color(white: 0.035)).preferredColorScheme(.dark)
+        }.background(Color(nsColor: .windowBackgroundColor))
         .overlay {
             if !reduceMotion {
                 InkCurtain(progress: curtain).allowsHitTesting(false).accessibilityHidden(true)
@@ -389,6 +389,9 @@ struct SetupGuide: View {
 }
 
 struct PreferencesView: View {
+    @AppStorage("lightMode") private var light = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var wave = 0
     @State var showGuide = false
     let back: () -> Void
     @AppStorage("target") private var target = "Vietnamese"
@@ -424,7 +427,9 @@ struct PreferencesView: View {
             } else {
                 preferences
             }
-        }.task {
+        }.environment(\.colorScheme, light ? .light : .dark)
+        .preferredColorScheme(light ? .light : .dark)
+        .task {
             while !Task.isCancelled {
                 trusted = AXIsProcessTrusted()
                 ready = SystemLanguageModel.default.availability == .available
@@ -443,15 +448,44 @@ struct PreferencesView: View {
                 }.buttonStyle(.plain)
                 Text("/ settings").font(.system(size: 14, design: .monospaced)).foregroundStyle(accent)
                 Spacer()
-                Text("saved automatically").font(caption).foregroundStyle(.secondary)
+                Button(light ? "Use dark mode" : "Use light mode") {
+                    guard wave == 0 else { return }
+                    if reduceMotion { light.toggle(); return }
+                    Task { @MainActor in
+                        for frame in 1...26 {
+                            wave = frame
+                            if frame == 13 { light.toggle() }
+                            try? await Task.sleep(for: .milliseconds(20))
+                        }
+                        wave = 0
+                    }
+                }
             }.padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 8)
             Divider()
             ScrollView {
                 controls.padding(.horizontal, 24).padding(.vertical, 16)
             }
         }
-        .background(Color(white: 9/255))
-        .preferredColorScheme(.dark).tint(accent)
+        .background(Color(white: light ? 0.98 : 9/255))
+        .overlay {
+            if wave > 0 {
+                Canvas { ctx, size in
+                    let radius = hypot(size.width, size.height) + 32
+                    let front = radius * CGFloat(wave)/12
+                    let tail = radius * CGFloat(wave-13)/13
+                    for y in stride(from: 0, to: Int(size.height), by: 16) {
+                        for x in stride(from: 0, to: Int(size.width), by: 16) {
+                            let distance = hypot(CGFloat(x)-size.width+84, CGFloat(y)-42) + CGFloat((x*7+y*13)%23)
+                            guard distance < front && distance >= tail else { continue }
+                            let color: Color = tail >= 0 && distance-tail < 36 ? .white : accent
+                            ctx.fill(Path(CGRect(x:x,y:y,width:16,height:16)), with:.color(color))
+                        }
+                    }
+                }.allowsHitTesting(false)
+            }
+        }
+        .tint(accent)
+        .onChange(of: light) { Translator.shared.revision += 1; Selection.shared.preferencesChanged() }
         .onChange(of: target) { Selection.shared.preferencesChanged() }
         .onChange(of: paused) { Selection.shared.preferencesChanged() }
         .onChange(of: immediate) { Selection.shared.preferencesChanged() }
@@ -488,7 +522,7 @@ struct PreferencesView: View {
                 row("Translate clipboard", "If the icon doesn’t appear, copy the text first.")
                 Spacer()
                 Text(Selection.shared.shortcutAvailable ? "⌃ ⌥ ⌘ T" : "INK → Translate Clipboard")
-                    .font(caption).padding(.horizontal, 10).padding(.vertical, 6).background(Color(white: 0.14))
+                    .font(caption).padding(.horizontal, 10).padding(.vertical, 6).background(Color.primary.opacity(0.08))
             }
             HStack {
                 row("Accessibility", trusted ? "Allowed for text selection." : "Floating icon blocked. Enable Ink in Accessibility.")
@@ -530,7 +564,7 @@ struct PreferencesView: View {
                             Text(Self.greetings[target] ?? "Translation")
                                 .lineLimit(1).padding(.horizontal, 6)
                         }
-                    }.font(caption).background(Color(white: 0.17))
+                    }.font(caption).background(Color.primary.opacity(0.10))
                 }.accessibilityHidden(true)
                 HStack {
                     row(title, description)
@@ -539,8 +573,8 @@ struct PreferencesView: View {
                         .foregroundStyle(chosen ? accent : Color.secondary)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
-                .background(chosen ? accent.opacity(0.09) : Color(white: 0.08))
-                .overlay(Rectangle().strokeBorder(chosen ? accent : Color(white: 0.24)))
+                .background(chosen ? accent.opacity(0.09) : Color.primary.opacity(0.05))
+                .overlay(Rectangle().strokeBorder(chosen ? accent : Color.primary.opacity(0.22)))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
     }

@@ -121,7 +121,8 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
     private let translator = Translator.shared
     private let defaults = UserDefaults.standard
     private let red = NSColor(srgbRed: 220/255, green: 31/255, blue: 58/255, alpha: 1)
-    private let black = NSColor(white: 9/255, alpha: 1)
+    private var black: NSColor { defaults.bool(forKey: "lightMode") ? .white : NSColor(white: 9/255, alpha: 1) }
+    private var foreground: NSColor { defaults.bool(forKey: "lightMode") ? .black : .white }
     private let mono = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                 backing: .buffered, defer: false)
@@ -571,7 +572,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
             if selector == #selector(copyResult) { copyButton = b }
             b.isBordered = false
             b.font = .monospacedSystemFont(ofSize: 13, weight: .bold)
-            b.contentTintColor = filled ? black : .white
+            b.contentTintColor = filled ? .white : foreground
             b.layer = CALayer()
             b.wantsLayer = true
             b.layer?.backgroundColor = (filled ? red : black).cgColor
@@ -581,7 +582,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
         if expanded {
             let title = NSTextField(labelWithString: translator.target)
             title.frame = CGRect(x: 50, y: height-25, width: 194, height: 19)
-            title.textColor = .white
+            title.textColor = foreground
             title.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
             title.lineBreakMode = .byTruncatingTail
             title.toolTip = translator.target
@@ -600,7 +601,7 @@ func selectedText(_ element: AXUIElement) -> (String, CGRect?)? {
             content.isEditable = false
             content.drawsBackground = false
             content.font = mono
-            content.textColor = .white
+            content.textColor = foreground
             content.string = text
             content.isVerticallyResizable = true
             content.textContainer?.widthTracksTextView = true

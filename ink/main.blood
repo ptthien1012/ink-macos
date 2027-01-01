@@ -9,6 +9,7 @@ extern service Mac {
 enum Msg { Paste, Translate, Copy, Clear, Settings }
 
 struct State {
+    light: bool = false
     source: str = ""
     result: str = ""
     status: str = ""
@@ -17,14 +18,14 @@ struct State {
 }
 
 fn draw(_id: u64, s: State, mut v: ui.View<Msg>) {
-    let black = ui.Color.from_rgb(0x090909, 1.0)
+    let black = ui.Color.from_rgb(if s.light { 0xfafafa } else { 0x090909 }, 1.0)
     let red = ui.Color.from_rgb(0xdc1f3a, 1.0)
-    let paper = ui.Color.from_rgb(0xf2f2f2, 1.0)
-    let rule = ui.Color.from_rgb(0x353535, 1.0)
+    let paper = ui.Color.from_rgb(if s.light { 0x171717 } else { 0xf2f2f2 }, 1.0)
+    let rule = ui.Color.from_rgb(if s.light { 0xd4d4d4 } else { 0x353535 }, 1.0)
     let mono = ui.Font.sized(13.0, ui.FACE_MONO)
     let root = v.style(ui.Style { bg: .Some(black), pad: ui.Insets.all(24.0) })
     let title = v.style(ui.Style { font: ui.Font.sized(48.0, ui.FACE_USER), color: .Some(red) })
-    let muted = v.style(ui.Style { font: mono, color: .Some(ui.Color.from_rgb(0xababab, 1.0)) })
+    let muted = v.style(ui.Style { font: mono, color: .Some(ui.Color.from_rgb(if s.light { 0x555555 } else { 0xababab }, 1.0)) })
     let body = v.style(ui.Style { font: ui.Font.sized(15.0, ui.FACE_MONO), color: .Some(paper) })
     let link = v.style(ui.Style {
         font: mono, color: .Some(paper), bg: .Some(black), hover_bg: .Some(rule)
@@ -114,7 +115,7 @@ pub fn main() -> u8 {
         defer r.close()
         r.font(ui.FACE_USER, "HelveticaNeue-CondensedBlack")
         r.set_idle_wait_ms(100)
-        let s = State {}
+        let s = State { light: read_text(4) == "1" }
         let revision: u64 = 0
         let install = true
         while r.next(mut s, { _s, mut sh => sh.window(1u64, "Ink Translate", 540.0, 540.0) }, draw, update) {
@@ -123,6 +124,7 @@ pub fn main() -> u8 {
             s.pending = 0
             if revision != current {
                 revision = current
+                s.light = read_text(4) == "1"
                 s.source = read_text(0)
                 s.result = read_text(1)
                 s.status = read_text(2)
